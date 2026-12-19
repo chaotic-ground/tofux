@@ -6,7 +6,7 @@ lock file.
 
 ```console
 $ pkg install opentofu proot jq unzip
-$ curl -fsSLo $PREFIX/bin/tofux https://raw.githubusercontent.com/chaotic-ground/tofux/main/tofux
+$ curl -fsSLo $PREFIX/bin/tofux https://github.com/chaotic-ground/tofux/releases/latest/download/tofux
 $ chmod +x $PREFIX/bin/tofux
 $ tofux init
 $ tofux plan
@@ -95,6 +95,20 @@ kept, so credentials and `plugin_cache_dir` still apply. If it has its own
 Thousands of providers exist, each pinned to exact versions by lock files, and
 a binary built by Termux would not match the hashes your team has committed.
 Running the upstream builds keeps the lock file meaningful.
+
+## Building
+
+tofux is written in [Amber](https://amber-lang.com), which compiles to Bash.
+The released `tofux` script is built by CI from `tofux.ab` with Amber
+0.6.0-alpha:
+
+```console
+$ ./build.sh
+```
+
+`build.sh` runs `amber build` and gives the script a Termux shebang, so it runs
+without termux-exec. Pushing a `v*` tag publishes a release with the built
+script.
 
 ## License
 
