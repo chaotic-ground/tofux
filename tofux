@@ -332,7 +332,7 @@ main() {
   [ -f "$CERT_FILE" ] || die "$CERT_FILE not found; install it with: pkg install ca-certificates"
 
   # Find the working directory (-chdir) and the subcommand.
-  local dir=. sub= a
+  local dir=. sub='' a
   for a; do
     case $a in
       -chdir=*) dir=${a#-chdir=} ;;
