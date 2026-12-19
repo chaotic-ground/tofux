@@ -16,10 +16,13 @@ jobs:
       - uses: lens0021/setup-amber@8d238a8b042c54dc73f555fa5f25948311f5a126 # v2.3.0
         with:
           amber-version: ${{ env.AMBER_VERSION }}
+      - name: Check
+        run: amber check tofux.ab
       - name: Build
         run: ./build.sh
-      - name: Lint
-        run: shellcheck -S warning tofux
+      # The output is generated, so it is only checked for syntax.
+      - name: Check output
+        run: bash -n tofux
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tofux
