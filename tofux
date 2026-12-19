@@ -6,15 +6,12 @@
 # Android, except that they look for /etc/resolv.conf and the system CA
 # bundle, which Android does not have. This wrapper:
 #
-#   1. on `init`, downloads the Linux build of every provider in the lock file,
-#      checks it against the hashes in the lock file, and puts it in a
-#      filesystem mirror under the android platform name;
+#   1. on `init`, adds the linux checksums of the configured providers to
+#      the lock file (`tofu providers lock`), downloads the Linux build of
+#      every locked provider, checks it against the lock file, and puts it in
+#      a filesystem mirror under the android platform name;
 #   2. runs tofu under proot with $PREFIX/etc/resolv.conf bound to
-#      /etc/resolv.conf and SSL_CERT_FILE pointing at Termux's CA bundle;
-#   3. tofu checks installed providers against the lock file, and the lock
-#      file may not list the h1 hash of the Linux package. While tofu runs,
-#      that hash is added to the lock file; afterwards it is taken out again,
-#      so the lock file stays as your team committed it.
+#      /etc/resolv.conf and SSL_CERT_FILE pointing at Termux's CA bundle.
 #
 # Usage: tofux [tofu arguments...]
 #
@@ -150,13 +147,12 @@ in_list() {
 }
 
 # Puts every provider of the lock file into the mirror, verified against the
-# lock file. Sets MIRRORED (addresses) and MIRRORED_H1 (their h1 hashes).
+# lock file. Sets MIRRORED to their addresses.
 prepare_mirror() {
-  local lock=$1 arch addr version rest host ns type zip h1
+  local lock=$1 arch addr version rest host ns type zip
   local -a hashes
   arch=$(host_arch)
   MIRRORED=()
-  MIRRORED_H1=()
   while read -r addr version rest; do
     read -ra hashes <<<"$rest"
     [ -n "$version" ] || continue
@@ -170,9 +166,7 @@ prepare_mirror() {
       rm -f "$zip" "$zip.h1"
       fetch_provider "$addr" "$version" "$arch" "$zip" "${hashes[@]}"
     fi
-    h1=$(cat "$zip.h1")
     MIRRORED+=("$addr")
-    MIRRORED_H1+=("$h1")
   done < <(lock_entries "$lock")
 }
 
@@ -215,89 +209,6 @@ provider_installation {
 }
 EOF
   } >"$out"
-}
-
-# The h1 hashes of the mirrored packages that the lock file lacks. tofu
-# checks the installed package against the lock file on every command, so
-# they are added for the duration of the run and taken out afterwards.
-INJECTED=
-
-# Collects the h1 of every locked provider that is already in the mirror,
-# without network access. Sets MIRRORED and MIRRORED_H1.
-read_mirror() {
-  local lock=$1 arch addr version rest host ns type zip
-  arch=$(host_arch)
-  MIRRORED=()
-  MIRRORED_H1=()
-  while read -r addr version rest; do
-    IFS=/ read -r host ns type <<<"$addr"
-    zip="$MIRROR/$host/$ns/$type/terraform-provider-${type}_${version}_android_${arch}.zip"
-    [ -f "$zip.h1" ] || continue
-    MIRRORED+=("$addr")
-    MIRRORED_H1+=("$(cat "$zip.h1")")
-  done < <(lock_entries "$lock")
-}
-
-# Where the original lock file is kept while hashes are injected, so that a
-# run killed before it could clean up is undone by the next run.
-state_dir() {
-  local abs
-  abs=$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")
-  printf '%s/pending/%s\n' "$CACHE_DIR" "$(printf '%s' "$abs" | sha256sum | cut -c1-16)"
-}
-
-inject_hashes() {
-  local lock=$1 state=$2 i addr h1
-  mkdir -p "$state"
-  cp "$lock" "$state/orig"
-  : >"$state/hashes"
-  echo "$$" >"$state/pid"
-  for i in "${!MIRRORED[@]}"; do
-    addr=${MIRRORED[$i]} h1=${MIRRORED_H1[$i]}
-    grep -qF "\"$h1\"" "$lock" && continue
-    awk -v addr="provider \"$addr\" {" -v line="    \"$h1\"," '
-      { print }
-      $0 == addr { inblock = 1 }
-      inblock && /^  hashes = \[$/ { print line; inblock = 0 }
-      /^}/ { inblock = 0 }
-    ' "$lock" >"$state/new"
-    cat "$state/new" >"$lock"
-    echo "$h1" >>"$state/hashes"
-    INJECTED=1
-  done
-  cp "$lock" "$state/injected"
-}
-
-# Takes the injected hashes out again. If tofu did not touch the lock file,
-# the original is restored byte for byte.
-restore_lock() {
-  local lock=$1 state=$2 h
-  [ -d "$state" ] || return 0
-  if [ -f "$lock" ] && [ -s "$state/hashes" ]; then
-    if cmp -s "$lock" "$state/injected"; then
-      cat "$state/orig" >"$lock"
-    else
-      cp "$lock" "$state/new"
-      while IFS= read -r h; do
-        grep -vxF "    \"$h\"," "$state/new" >"$state/tmp" || true
-        mv "$state/tmp" "$state/new"
-      done <"$state/hashes"
-      cmp -s "$lock" "$state/new" || cat "$state/new" >"$lock"
-    fi
-  fi
-  rm -rf "$state"
-}
-
-# Undoes the injection of an earlier run that did not finish.
-recover_lock() {
-  local lock=$1 state=$2 pid
-  [ -d "$state" ] || return 0
-  pid=$(cat "$state/pid" 2>/dev/null || true)
-  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-    return 0 # another run is still going; it will clean up
-  fi
-  msg "undoing the lock file changes of an interrupted run"
-  restore_lock "$lock" "$state"
 }
 
 # ---------------------------------------------------------------- main
@@ -343,44 +254,35 @@ main() {
   local lock=$dir/.terraform.lock.hcl
 
   local -a proot_cmd=(proot -b "$RESOLV_CONF:/etc/resolv.conf")
-  local status=0
+  local arch out status=0
 
-  WORKDIR=$(mktemp -d "${TMPDIR:-$PREFIX/tmp}/$PROG.XXXXXX")
-  LOCK=$lock
-  STATE=$(state_dir "$lock")
-  trap 'if [ -n "$INJECTED" ]; then restore_lock "$LOCK" "$STATE"; fi; rm -rf "$WORKDIR"' EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
-  recover_lock "$lock" "$STATE"
-
-  MIRRORED=()
-  MIRRORED_H1=()
   if [ "$sub" = init ]; then
     for a in jq curl unzip sha256sum; do
       command -v "$a" >/dev/null || die "$a not found; install it with pkg"
     done
-    if [ ! -f "$lock" ]; then
-      msg "no .terraform.lock.hcl yet; creating it for linux_$(host_arch)"
-      SSL_CERT_FILE=$CERT_FILE "$TOFU" -chdir="$dir" providers lock -platform="linux_$(host_arch)" ||
-        die "could not create the lock file"
+    arch=$(host_arch)
+    WORKDIR=$(mktemp -d "${TMPDIR:-$PREFIX/tmp}/$PROG.XXXXXX")
+    trap 'rm -rf "$WORKDIR"' EXIT
+
+    # providers lock reads the whole configuration, modules included.
+    if ! out=$(SSL_CERT_FILE=$CERT_FILE "$TOFU" -chdir="$dir" get -no-color 2>&1); then
+      printf '%s\n' "$out" >&2
+      die "could not install modules"
     fi
-    prepare_mirror "$lock"
+    # Keeps the versions already locked; adds new providers and the
+    # linux_$arch checksums.
+    if ! out=$(SSL_CERT_FILE=$CERT_FILE "$TOFU" -chdir="$dir" providers lock -platform="linux_$arch" -no-color 2>&1); then
+      printf '%s\n' "$out" >&2
+      die "could not lock the providers for linux_$arch"
+    fi
+
+    MIRRORED=()
+    [ -f "$lock" ] && prepare_mirror "$lock"
     write_cli_config "$WORKDIR/tofurc"
     export TF_CLI_CONFIG_FILE=$WORKDIR/tofurc
-  elif [ -f "$lock" ]; then
-    read_mirror "$lock"
-  fi
-  if [ -f "$lock" ] && [ "${#MIRRORED[@]}" -gt 0 ]; then
-    inject_hashes "$lock" "$STATE"
-    [ -n "$INJECTED" ] || rm -rf "$STATE"
   fi
 
   SSL_CERT_FILE=$CERT_FILE "${proot_cmd[@]}" "$TOFU" "$@" || status=$?
-
-  if [ "$sub" = init ] && [ "$status" -ne 0 ]; then
-    msg "if tofu found no android package for a provider, add it to the lock file first:"
-    msg "  tofu providers lock -platform=linux_$(host_arch)"
-  fi
   exit "$status"
 }
 

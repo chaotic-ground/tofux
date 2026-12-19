@@ -38,41 +38,35 @@ Termux has both, under `$PREFIX/etc`.
 
 ## What tofux does
 
-1. **On `init`**, for every provider in `.terraform.lock.hcl`, it downloads the
-   `linux` build for your CPU from the provider's registry, checks its SHA-256
-   against the hashes in the lock file, and puts it in a
+1. **On `init`**, it runs `tofu providers lock -platform=linux_arm64` (or your
+   CPU's equivalent). That keeps the versions already in
+   `.terraform.lock.hcl`, adds providers that are not locked yet, and records
+   the checksums of their Linux packages, as it would on any Linux machine.
+   Then, for every locked provider, it downloads the `linux` build from the
+   provider's registry, checks its SHA-256 against the lock file, and puts it
+   in a
    [filesystem mirror](https://opentofu.org/docs/cli/config/config-file/#provider-installation)
-   under the `android` platform name. tofu is pointed at that mirror for those
-   providers only. A package that matches no hash in the lock file is refused.
+   under the `android` platform name. tofu installs those providers from the
+   mirror only. A package that matches no hash in the lock file is refused.
 2. **On every command**, it runs `tofu` under
    [proot](https://proot-me.github.io) with `$PREFIX/etc/resolv.conf` bound to
    `/etc/resolv.conf`, and sets `SSL_CERT_FILE` to `$PREFIX/etc/tls/cert.pem`.
    No root needed.
-3. **The lock file stays as committed.** tofu checks installed providers
-   against the `h1:` hashes of the lock file. A lock file made on another
-   platform usually lists the `zh:` hash of the `linux_arm64` package (which
-   is what tofux verifies) but not its `h1:` hash. tofux adds that `h1:` hash
-   while tofu runs and removes it afterwards, restoring the file byte for
-   byte. If a run is killed before it can clean up, the next run does it.
 
 Downloaded providers are kept in `~/.cache/tofux/mirror` and checked against
 the lock file again on each `init`.
 
-## Starting a new project
+## The lock file
 
-With no lock file, `tofux init` first runs
-`tofu providers lock -platform=linux_arm64` to create one.
-
-To add a provider to a project that has a lock file, lock it first, listing
-the platforms your team uses:
-
-```console
-$ tofu providers lock -platform=linux_amd64 -platform=linux_arm64 -platform=darwin_arm64
-$ tofux init
-```
+After `tofux init`, the lock file may have new `h1:` lines: the checksums
+that `tofu providers lock -platform=linux_arm64` records. With
+registry.opentofu.org, that is usually one `h1:` per platform the provider is
+released for. Versions do not change. Commit them like any other lock file
+update.
 
 `tofux init -upgrade` cannot pick new versions, because tofux only offers what
-the lock file names. Upgrade with `tofu providers lock`, then run
+the lock file names. Upgrade the lock file with `tofu init -upgrade` on
+another machine, or remove the provider's block from the lock file, then run
 `tofux init`.
 
 ## Configuration
