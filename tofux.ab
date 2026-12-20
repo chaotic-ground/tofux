@@ -1,14 +1,15 @@
 // tofux - run OpenTofu on Termux with providers built for Linux.
 //
-// OpenTofu itself is packaged for Termux (android), but providers are not
+// OpenTofu itself is packaged for Termux (android), but few providers are
 // released for android. Their Linux builds are statically linked and run on
 // Android, except that they look for /etc/resolv.conf and the system CA
 // bundle, which Android does not have. This wrapper:
 //
 //   1. on `init`, adds the linux checksums of the configured providers to
-//      the lock file (`tofu providers lock`), downloads the Linux build of
-//      every locked provider, checks it against the lock file, and puts it in
-//      a filesystem mirror under the android platform name;
+//      the lock file (`tofu providers lock`). A locked provider with an
+//      android build is left to tofu. For every other one, it downloads the
+//      Linux build, checks it against the lock file, and puts it in a
+//      filesystem mirror under the android platform name;
 //   2. runs tofu under proot with $PREFIX/etc/resolv.conf bound to
 //      /etc/resolv.conf and SSL_CERT_FILE pointing at Termux's CA bundle.
 //
@@ -22,7 +23,7 @@ import { dir_create, file_exists, file_read, file_write, temp_dir_create } from 
 import { ends_with, replace, split, split_lines, starts_with, text_contains, trim } from "std/text"
 
 const PROG = "tofux"
-const VERSION = "0.1.0"
+const VERSION = "0.2.0"
 
 fun msg(message: Text): Null {
     trust $ printf '%s: %s\n' "{PROG}" "{message}" >&2 $
@@ -144,20 +145,56 @@ fun resolve_url(base: Text, target: Text): Text {
     return "{dir}{target}"
 }
 
+// Provider API base URL of each registry host seen in this run, so the
+// discovery document is fetched once per host rather than once per provider.
+let API_HOSTS = [Text]
+let API_URLS = [Text]
+
 fun providers_api(host: Text): Text {
+    for i, known in API_HOSTS {
+        if known == host: return API_URLS[i]
+    }
     const discovery = "https://{host}/.well-known/terraform.json"
     const body = curl_text(discovery) failed {
         die("cannot reach the provider registry at {host}")
     }
     const path = trust json_field(body, ".[\"providers.v1\"] // empty")
     if path == "": die("{host} does not offer a provider registry")
-    return resolve_url(discovery, path)
+    let api = resolve_url(discovery, path)
+    if not ends_with(api, "/"): api += "/"
+    API_HOSTS += [host]
+    API_URLS += [api]
+    return api
+}
+
+// HTTP status of a GET request, or "000" when there is no answer.
+fun http_status(url: Text): Text {
+    return trust $ curl -sSL --retry 3 --proto '=https' --tlsv1.2 -o /dev/null -w '%\{http_code}' "{url}" $
+}
+
+// Whether the registry has an android build of a provider version. The
+// answer is kept in ANSWERS, one file per provider version and CPU: release
+// packages do not change, so it is asked once.
+fun android_build(addr: Text, version: Text, arch: Text, answers: Text): Bool {
+    const file = "{answers}/{addr}/{version}_{arch}"
+    if file_exists(file): return trim(trust file_read(file)) == "yes"
+    const parts = split(addr, "/")
+    const url = "{providers_api(parts[0])}{parts[1]}/{parts[2]}/{version}/download/android/{arch}"
+    const status = http_status(url)
+    let answer = ""
+    if {
+        status == "200": answer = "yes"
+        status == "404": answer = "no"
+        else: die("cannot tell whether {addr} {version} has an android build (HTTP {status} from {url})")
+    }
+    trust dir_create("{answers}/{addr}")
+    trust file_write(file, "{answer}\n")
+    return answer == "yes"
 }
 
 fun fetch_provider(addr: Text, version: Text, arch: Text, dest: Text, hashes: Text): Null {
     const parts = split(addr, "/")
-    let api = providers_api(parts[0])
-    if not ends_with(api, "/"): api += "/"
+    const api = providers_api(parts[0])
     const meta_url = "{api}{parts[1]}/{parts[2]}/{version}/download/linux/{arch}"
     const meta = curl_text(meta_url) failed {
         die("{addr} {version} has no linux_{arch} build in its registry, so it cannot run on Termux")
@@ -190,9 +227,22 @@ fun fetch_provider(addr: Text, version: Text, arch: Text, dest: Text, hashes: Te
     trust $ mv "{tmp}" "{dest}" $
 }
 
-// Puts every provider of the lock file into the mirror, verified against
-// the lock file.
-fun prepare_mirror(mirror: Text): Null {
+// Locked providers served from the mirror (those without an android build).
+let MIRROR_ADDRS = [Text]
+
+// Whether the mirror holds a package of the provider that matches the lock.
+fun mirrored(zip: Text, hashes: Text): Bool {
+    if not file_exists(zip) or not file_exists("{zip}.h1"): return false
+    const sum = trust sha256_hex(zip)
+    const h1 = trim(trust file_read("{zip}.h1"))
+    return text_contains(hashes, " zh:{sum} ") or text_contains(hashes, " {h1} ")
+}
+
+// Decides for every provider of the lock file where tofu gets it. One with an
+// android build is installed by tofu from its registry as usual. One without
+// is put into the mirror, as its linux build verified against the lock file.
+// A provider already in the mirror costs no request.
+fun prepare_mirror(mirror: Text, answers: Text): Null {
     const arch = host_arch()
     for i, addr in LOCK_ADDRS {
         const version = LOCK_VERSIONS[i]
@@ -200,16 +250,17 @@ fun prepare_mirror(mirror: Text): Null {
         if version == "": continue
         const parts = split(addr, "/")
         const zip = "{mirror}/{addr}/terraform-provider-{parts[2]}_{version}_android_{arch}.zip"
-        let cached = false
-        if file_exists(zip) and file_exists("{zip}.h1") {
-            const sum = trust sha256_hex(zip)
-            const h1 = trim(trust file_read("{zip}.h1"))
-            cached = text_contains(hashes, " zh:{sum} ") or text_contains(hashes, " {h1} ")
+        const answered = file_exists("{answers}/{addr}/{version}_{arch}")
+        if not answered and mirrored(zip, hashes) {
+            MIRROR_ADDRS += [addr]
+            continue
         }
-        if not cached {
+        if android_build(addr, version, arch, answers): continue
+        if not mirrored(zip, hashes) {
             trust $ rm -f "{zip}" "{zip}.h1" $
             fetch_provider(addr, version, arch, zip, hashes)
         }
+        MIRROR_ADDRS += [addr]
     }
 }
 
@@ -227,33 +278,38 @@ fun user_cli_config(): Text {
 }
 
 // Writes a CLI config that keeps the user's settings (credentials, plugin
-// cache...) and installs the locked providers from the mirror only.
+// cache...) and installs the providers in MIRROR_ADDRS from the mirror only.
+// Every other provider is installed from its registry.
 fun write_cli_config(out: Text, mirror: Text): Null {
     const user = user_cli_config()
     let config = ""
     if user != "" and file_exists(user) {
         const content = trust file_read(user)
-        for line in split_lines(content) {
-            if starts_with(trim(line), "provider_installation") {
-                die("{user} has its own provider_installation block; remove it or add a filesystem_mirror for {mirror} yourself and run tofu through proot")
+        if len(MIRROR_ADDRS) > 0 {
+            for line in split_lines(content) {
+                if starts_with(trim(line), "provider_installation") {
+                    die("{user} has its own provider_installation block; remove it or add a filesystem_mirror for {mirror} yourself and run tofu through proot")
+                }
             }
         }
         config += "{content}\n"
     }
-    let list = ""
-    for addr in LOCK_ADDRS {
-        if list != "": list += ", "
-        list += "\"{addr}\""
+    if len(MIRROR_ADDRS) > 0 {
+        let list = ""
+        for addr in MIRROR_ADDRS {
+            if list != "": list += ", "
+            list += "\"{addr}\""
+        }
+        config += "provider_installation \{\n"
+        config += "  filesystem_mirror \{\n"
+        config += "    path    = \"{mirror}\"\n"
+        config += "    include = [{list}]\n"
+        config += "  }\n"
+        config += "  direct \{\n"
+        config += "    exclude = [{list}]\n"
+        config += "  }\n"
+        config += "}\n"
     }
-    config += "provider_installation \{\n"
-    config += "  filesystem_mirror \{\n"
-    config += "    path    = \"{mirror}\"\n"
-    config += "    include = [{list}]\n"
-    config += "  }\n"
-    config += "  direct \{\n"
-    config += "    exclude = [{list}]\n"
-    config += "  }\n"
-    config += "}\n"
     trust file_write(out, config)
 }
 
@@ -265,8 +321,8 @@ fun usage(cache_dir: Text): Null {
     echo("Usage: {PROG} [tofu arguments...]")
     echo("")
     echo("Every argument is passed to tofu. On `init`, the providers are locked for")
-    echo("linux, fetched, verified against .terraform.lock.hcl, and served from")
-    echo("{cache_dir}/mirror.")
+    echo("linux. Those without an android build are fetched, verified against")
+    echo(".terraform.lock.hcl, and served from {cache_dir}/mirror.")
     echo("")
     echo("Environment:")
     echo("  TOFUX_TOFU         tofu binary to run (default: tofu in PATH)")
@@ -343,7 +399,7 @@ main(argv) {
             read_lock(lock_file) failed {
                 die("cannot read {lock_file}")
             }
-            prepare_mirror(mirror)
+            prepare_mirror(mirror, "{cache_dir}/android")
         }
         write_cli_config("{workdir}/tofurc", mirror)
         trust env_var_set("TF_CLI_CONFIG_FILE", "{workdir}/tofurc")
