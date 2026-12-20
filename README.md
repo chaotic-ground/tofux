@@ -42,27 +42,34 @@ Termux has both, under `$PREFIX/etc`.
    CPU's equivalent). That keeps the versions already in
    `.terraform.lock.hcl`, adds providers that are not locked yet, and records
    the checksums of their Linux packages, as it would on any Linux machine.
-   Then, for every locked provider, it downloads the `linux` build from the
-   provider's registry, checks its SHA-256 against the lock file, and puts it
-   in a
-   [filesystem mirror](https://opentofu.org/docs/cli/config/config-file/#provider-installation)
-   under the `android` platform name. tofu installs those providers from the
-   mirror only. A package that matches no hash in the lock file is refused.
+   Then, for every locked provider:
+   - if the provider's registry has an `android` build of that version, tofu
+     installs it as usual;
+   - otherwise tofux downloads the `linux` build, checks its SHA-256 against
+     the lock file, and puts it in a
+     [filesystem mirror](https://opentofu.org/docs/cli/config/config-file/#provider-installation)
+     under the `android` platform name. tofu installs those providers from
+     the mirror only. A package that matches no hash in the lock file is
+     refused.
 2. **On every command**, it runs `tofu` under
    [proot](https://proot-me.github.io) with `$PREFIX/etc/resolv.conf` bound to
    `/etc/resolv.conf`, and sets `SSL_CERT_FILE` to `$PREFIX/etc/tls/cert.pem`.
    No root needed.
 
 Downloaded providers are kept in `~/.cache/tofux/mirror` and checked against
-the lock file again on each `init`.
+the lock file again on each `init`. Whether a provider version has an
+`android` build is asked once and remembered in `~/.cache/tofux/android`,
+and a provider already in the mirror costs no request at all, to stay clear
+of registry rate limits.
 
 ## The lock file
 
 After `tofux init`, the lock file may have new `h1:` lines: the checksums
 that `tofu providers lock -platform=linux_arm64` records. With
 registry.opentofu.org, that is usually one `h1:` per platform the provider is
-released for. Versions do not change. Commit them like any other lock file
-update.
+released for. For a provider with an `android` build, tofu also records the
+`h1:` of that package when it installs it. Versions do not change. Commit them
+like any other lock file update.
 
 `tofux init -upgrade` cannot pick new versions, because tofux only offers what
 the lock file names. Upgrade the lock file with `tofu init -upgrade` on
@@ -74,18 +81,19 @@ another machine, or remove the provider's block from the lock file, then run
 | Variable            | Default                      |                                  |
 | ------------------- | ---------------------------- | -------------------------------- |
 | `TOFUX_TOFU`        | `tofu` in `PATH`             | tofu binary to run               |
-| `TOFUX_CACHE_DIR`   | `~/.cache/tofux`             | provider mirror and run state    |
+| `TOFUX_CACHE_DIR`   | `~/.cache/tofux`             | provider mirror and answers      |
 | `TOFUX_RESOLV_CONF` | `$PREFIX/etc/resolv.conf`    | file bound to `/etc/resolv.conf` |
 | `SSL_CERT_FILE`     | `$PREFIX/etc/tls/cert.pem`   | CA bundle                        |
 
 Your CLI config (`TF_CLI_CONFIG_FILE`, `~/.tofurc` or `~/.terraformrc`) is
 kept, so credentials and `plugin_cache_dir` still apply. If it has its own
-`provider_installation` block, tofux stops rather than guess how to merge it.
+`provider_installation` block and some provider needs the mirror, tofux stops
+rather than guess how to merge them.
 
 ## Limits
 
-- Only providers that publish a `linux` build for your CPU work. tofux says
-  so when one does not.
+- Only providers that publish an `android` or `linux` build for your CPU
+  work. tofux says so when one has neither.
 - Providers that need more of a Linux system than DNS and CA certificates
   (for example ones that call external programs) may still fail.
 - proot makes tofu a little slower.
