@@ -238,29 +238,33 @@ fun mirrored(zip: Text, hashes: Text): Bool {
     return text_contains(hashes, " zh:{sum} ") or text_contains(hashes, " {h1} ")
 }
 
-// Decides for every provider of the lock file where tofu gets it. One with an
-// android build is installed by tofu from its registry as usual. One without
-// is put into the mirror, as its linux build verified against the lock file.
-// A provider already in the mirror costs no request.
+// Decides where tofu gets one locked provider. One with an android build is
+// installed by tofu from its registry as usual. One without is put into the
+// mirror, as its linux build verified against the lock file. A provider
+// already in the mirror costs no request.
+fun place_provider(addr: Text, version: Text, hashes: Text, arch: Text, mirror: Text, answers: Text): Null {
+    if version == "": return null
+    const parts = split(addr, "/")
+    const zip = "{mirror}/{addr}/terraform-provider-{parts[2]}_{version}_android_{arch}.zip"
+    const answered = file_exists("{answers}/{addr}/{version}_{arch}")
+    if not answered and mirrored(zip, hashes) {
+        MIRROR_ADDRS += [addr]
+        return null
+    }
+    if android_build(addr, version, arch, answers): return null
+    if not mirrored(zip, hashes) {
+        trust $ rm -f "{zip}" "{zip}.h1" $
+        fetch_provider(addr, version, arch, zip, hashes)
+    }
+    MIRROR_ADDRS += [addr]
+}
+
+// Places every provider of the lock file. (The loop has no `continue`: in
+// Amber 0.6.0-alpha it skips the index increment of `for i, x in ...`.)
 fun prepare_mirror(mirror: Text, answers: Text): Null {
     const arch = host_arch()
     for i, addr in LOCK_ADDRS {
-        const version = LOCK_VERSIONS[i]
-        const hashes = LOCK_HASHES[i]
-        if version == "": continue
-        const parts = split(addr, "/")
-        const zip = "{mirror}/{addr}/terraform-provider-{parts[2]}_{version}_android_{arch}.zip"
-        const answered = file_exists("{answers}/{addr}/{version}_{arch}")
-        if not answered and mirrored(zip, hashes) {
-            MIRROR_ADDRS += [addr]
-            continue
-        }
-        if android_build(addr, version, arch, answers): continue
-        if not mirrored(zip, hashes) {
-            trust $ rm -f "{zip}" "{zip}.h1" $
-            fetch_provider(addr, version, arch, zip, hashes)
-        }
-        MIRROR_ADDRS += [addr]
+        place_provider(addr, LOCK_VERSIONS[i], LOCK_HASHES[i], arch, mirror, answers)
     }
 }
 
