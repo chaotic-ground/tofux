@@ -180,12 +180,12 @@ fun android_build(addr: Text, version: Text, arch: Text, answers: Text): Bool {
     if file_exists(file): return trim(trust file_read(file)) == "yes"
     const parts = split(addr, "/")
     const url = "{providers_api(parts[0])}{parts[1]}/{parts[2]}/{version}/download/android/{arch}"
-    const status = http_status(url)
+    const code = http_status(url)
     let answer = ""
     if {
-        status == "200": answer = "yes"
-        status == "404": answer = "no"
-        else: die("cannot tell whether {addr} {version} has an android build (HTTP {status} from {url})")
+        code == "200": answer = "yes"
+        code == "404": answer = "no"
+        else: die("cannot tell whether {addr} {version} has an android build (HTTP {code} from {url})")
     }
     trust dir_create("{answers}/{addr}")
     trust file_write(file, "{answer}\n")
