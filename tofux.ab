@@ -112,9 +112,6 @@ fun install_tofu(version: Text, dest: Text): Null {
     download(KEY_URL, "{work}/key.asc") failed {
         die("cannot download the OpenTofu signing key from {KEY_URL}")
     }
-    download("{base}/{zip}", "{work}/{zip}") failed {
-        die("cannot download {base}/{zip}")
-    }
 
     // Verify SHA256SUMS with a keyring that holds only the OpenTofu key.
     const gnupg = "{work}/gnupg"
@@ -128,6 +125,10 @@ fun install_tofu(version: Text, dest: Text): Null {
     trust $ gpgconf --homedir "{gnupg}" --kill all 2>/dev/null $
     if trim(signer) != KEY_FINGERPRINT {
         die("{sums} is not signed by the OpenTofu key {KEY_FINGERPRINT}")
+    }
+
+    download("{base}/{zip}", "{work}/{zip}") failed {
+        die("cannot download {base}/{zip}")
     }
 
     const expected = trust $ awk -v f="{zip}" '\$2 == f \{ print \$1 }' "{work}/{sums}" $
