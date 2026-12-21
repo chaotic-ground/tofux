@@ -101,11 +101,47 @@ rather than guess how to merge them.
   (for example ones that call external programs) may still fail.
 - proot makes tofu a little slower.
 
-## Why not package providers for Termux?
+## FAQ
+
+### Why not package providers for Termux?
 
 Thousands of providers exist, each pinned to exact versions by lock files, and
 a binary built by Termux would not match the hashes your team has committed.
 Running the upstream builds keeps the lock file meaningful.
+
+### Why not run the Linux build of tofu under proot instead?
+
+That works too. OpenTofu's `linux_arm64` build is a static Go program like
+the providers, and under the same proot binding and `SSL_CERT_FILE` it
+installs `linux` providers on its own, checks their signatures, and upgrades
+them, with no mirror:
+
+```sh
+SSL_CERT_FILE=$PREFIX/etc/tls/cert.pem \
+  proot -b $PREFIX/etc/resolv.conf:/etc/resolv.conf ./tofu init
+```
+
+tofux exists for the tofu that `pkg` installs: it stays the one Termux builds
+and updates with `pkg upgrade`, and you do not have to fetch, verify and
+update a second tofu by hand. The trade-off is the mirror, which tofu calls
+"unauthenticated" because tofux checks it against the lock file rather than
+the provider's signature. If you would rather keep a Linux tofu up to date
+yourself, you do not need tofux.
+
+Both can share a working directory and its lock file. Each installs providers
+for its own platform (`android_*` or `linux_*`) side by side under
+`.terraform`, so the first command after switching may ask you to run `init`
+once.
+
+### Why not proot-distro?
+
+[proot-distro](https://github.com/termux/proot-distro) gives you a whole
+Linux distribution, where tofu and its providers install as on any Linux
+machine. It also means downloading and keeping up a second system, with its
+own packages, shell and home directory, and entering it (or binding your
+files into it) every time you run tofu. tofux runs the Termux tofu on your
+Termux files and only borrows two files from Termux, so nothing else has to
+change.
 
 ## Building
 
