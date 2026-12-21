@@ -1,3 +1,5 @@
 tofux
 .terraform/
 terraform.tfstate*
+/.jurassic_park/
+**/github.com
