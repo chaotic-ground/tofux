@@ -11,7 +11,7 @@ permissions: {}
 
 env:
   AMBER_VERSION: 0.6.0-alpha
-  JURA_VERSION: 0.1.0
+  JURA_VERSION: 0.1.1
 
 jobs:
   build:
@@ -23,7 +23,7 @@ jobs:
       - uses: lens0021/setup-amber@8d238a8b042c54dc73f555fa5f25948311f5a126  # v2.3.0
         with:
           amber-version: ${{ env.AMBER_VERSION }}
-      # Jura v0.1.0 has no release archives yet, so it is built from its tag.
+      # Jura has no release archives yet, so it is built from its tag.
       - name: Install Jura
         run: cargo install --locked --git https://github.com/chaotic-ground/jura --tag "v$JURA_VERSION"
       - name: Install dependencies
