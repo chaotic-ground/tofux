@@ -42,7 +42,10 @@ Termux has both, under `$PREFIX/etc`.
    CPU's equivalent). That keeps the versions already in
    `.terraform.lock.hcl`, adds providers that are not locked yet, and records
    the checksums of their Linux packages, as it would on any Linux machine.
-   Then, for every locked provider:
+   This step is skipped when it has nothing to add: every provider the
+   configuration needs is locked, and each one is either known to have an
+   `android` build or already in the mirror with its checksum in the lock
+   file. Then, for every locked provider:
    - if the provider's registry has an `android` build of that version, tofu
      installs it as usual;
    - otherwise tofux downloads the `linux` build, checks its SHA-256 against
