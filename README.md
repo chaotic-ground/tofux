@@ -167,8 +167,9 @@ The released `tofux` script is built by CI from `tofux.ab` with Amber
 ```
 
 `build.sh` runs `amber build` and gives the script a Termux shebang, so it runs
-without termux-exec. Pushing a `v*` tag publishes a release with the built
-script.
+without termux-exec. Releases are made with
+[release-please](https://github.com/googleapis/release-please): merging its
+release pull request publishes a release with the built script.
 
 ## License
 

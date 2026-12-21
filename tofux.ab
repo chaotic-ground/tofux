@@ -26,7 +26,7 @@ import { dir_create, file_exists, file_read, file_write, temp_dir_create } from 
 import { ends_with, replace, split, split_lines, starts_with, text_contains, trim } from "std/text"
 
 const PROG = "tofux"
-const VERSION = "0.3.0"
+const VERSION = "0.3.0" // x-release-please-version
 
 fun msg(message: Text): Null {
     trust $ printf '%s: %s\n' "{PROG}" "{message}" >&2 $
