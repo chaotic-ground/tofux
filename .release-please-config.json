@@ -6,7 +6,6 @@
 			"include-component-in-tag": false,
 			"draft": true,
 			"force-tag-creation": true,
-			"release-as": "0.3.0",
 			"exclude-paths": [".tf"],
 			"extra-files": [
 				{ "type": "generic", "path": "tofux.ab", "glob": false }
