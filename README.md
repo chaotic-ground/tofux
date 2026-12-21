@@ -4,12 +4,12 @@ Run [OpenTofu](https://opentofu.org) on [Termux](https://termux.dev) with
 the providers your project already uses, without changing your project or its
 lock file.
 
-```console
-$ pkg install opentofu proot jq unzip
-$ curl -fsSLo $PREFIX/bin/tofux https://github.com/chaotic-ground/tofux/releases/latest/download/tofux
-$ chmod +x $PREFIX/bin/tofux
-$ tofux init
-$ tofux plan
+```sh
+pkg install opentofu proot jq unzip
+curl -fsSLo $PREFIX/bin/tofux https://github.com/chaotic-ground/tofux/releases/latest/download/tofux
+chmod +x $PREFIX/bin/tofux
+tofux init
+tofux plan
 ```
 
 `tofux` takes the same arguments as `tofu`. You can `alias tofu=tofux` if you
@@ -21,7 +21,7 @@ Termux ships a native `tofu` (`android_arm64`), and it works. Providers are a
 different story: they are released for `linux`, `darwin`, `windows` and
 `freebsd`, never for `android`, so `tofu init` stops with
 
-```
+```text
 Provider registry.opentofu.org/hashicorp/http v3.4.5 does not have a package
 available for your current platform, android_arm64.
 ```
@@ -149,8 +149,8 @@ tofux is written in [Amber](https://amber-lang.com), which compiles to Bash.
 The released `tofux` script is built by CI from `tofux.ab` with Amber
 0.6.0-alpha:
 
-```console
-$ ./build.sh
+```sh
+./build.sh
 ```
 
 `build.sh` runs `amber build` and gives the script a Termux shebang, so it runs
