@@ -2,6 +2,9 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
+    # semantic-pull-request requires a Conventional Commits title.
+    commit-message:
+      prefix: chore(deps)
     directory: /
     schedule:
       interval: weekly
@@ -13,6 +16,9 @@ updates:
         patterns:
           - "*"
   - package-ecosystem: terraform
+    # semantic-pull-request requires a Conventional Commits title.
+    commit-message:
+      prefix: chore(deps)
     directory: /.tf
     schedule:
       interval: weekly
