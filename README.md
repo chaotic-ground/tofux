@@ -45,7 +45,8 @@ Termux has both, under `$PREFIX/etc`.
    This step is skipped when it has nothing to add: every provider the
    configuration needs is locked, and each one is either known to have an
    `android` build or already in the mirror with its checksum in the lock
-   file. Then, for every locked provider:
+   file. With `-upgrade`, it locks the newest versions the constraints allow
+   instead (see [Upgrading](#upgrading)). Then, for every locked provider:
    - if the provider's registry has an `android` build of that version, tofu
      installs it as usual;
    - otherwise tofux downloads the `linux` build, checks its SHA-256 against
@@ -71,13 +72,25 @@ After `tofux init`, the lock file may have new `h1:` lines: the checksums
 that `tofu providers lock -platform=linux_arm64` records. With
 registry.opentofu.org, that is usually one `h1:` per platform the provider is
 released for. For a provider with an `android` build, tofu also records the
-`h1:` of that package when it installs it. Versions do not change. Commit them
-like any other lock file update.
+`h1:` of that package when it installs it. Versions do not change unless you
+ask for `-upgrade`. Commit them like any other lock file update.
 
-`tofux init -upgrade` cannot pick new versions, because tofux only offers what
-the lock file names. Upgrade the lock file with `tofu init -upgrade` on
-another machine, or remove the provider's block from the lock file, then run
-`tofux init`.
+### Upgrading
+
+`tofux init -upgrade` upgrades the providers (and modules) as `tofu init
+-upgrade` would. tofu can only install from the mirror what tofux put there,
+so tofux picks the versions itself first:
+
+1. It moves the lock file aside and runs `tofu providers lock
+   -platform=linux_arm64` (or your CPU's equivalent), which locks the newest
+   version each constraint allows, with checksums from the registry.
+2. A provider whose version did not change gets its old block back, as it
+   was, so checksums other machines recorded stay.
+3. It then places the providers in the mirror and runs `tofu init -upgrade`
+   as usual. tofux prints each version it changes.
+
+If anything fails, the lock file is put back as it was. Until tofu succeeds,
+the original is kept next to it as `.terraform.lock.hcl.tofux-old`.
 
 ## Configuration
 
