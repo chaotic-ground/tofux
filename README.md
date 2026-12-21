@@ -160,9 +160,12 @@ change.
 
 tofux is written in [Amber](https://amber-lang.com), which compiles to Bash.
 The released `tofux` script is built by CI from `tofux.ab` with Amber
-0.6.0-alpha:
+0.6.0-alpha. It reads lock files with
+[amber-hcl-read](https://github.com/chaotic-ground/amber-hcl-read), which
+[Jura](https://github.com/chaotic-ground/jura) installs:
 
 ```sh
+jura install
 ./build.sh
 ```
 
