@@ -1,11 +1,20 @@
 module "repo" {
   source = "git::https://github.com/chaotic-ground/terraform-github-chaotic-repository?ref=v1.0.0"
 
-  name            = "tofux"
-  description     = "Run OpenTofu on Termux with the providers your lock file already names"
-  topics          = ["opentofu", "termux", "android"]
-  required_checks = ["build"]
-  github_actions  = var.github_actions
+  name        = "tofux"
+  description = "Run OpenTofu on Termux with the providers your lock file already names"
+  topics      = ["opentofu", "termux", "android"]
+  required_checks = [
+    "actionlint",
+    "build",
+    "no-long-comments",
+    "rumdl",
+    "taplo",
+    "typos",
+    "yamllint",
+    "zizmor",
+  ]
+  github_actions = var.github_actions
 }
 
 import {
