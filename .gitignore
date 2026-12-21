@@ -1,1 +1,3 @@
 tofux
+.terraform/
+terraform.tfstate*
