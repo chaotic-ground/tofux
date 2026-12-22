@@ -1,11 +1,5 @@
 import { hcl_parse_file, hcl_blocks, hcl_labels, hcl_has, hcl_get, hcl_values } from "github.com/chaotic-ground/amber-hcl-read/hcl_read.ab"
 
-// Locked providers, as parallel arrays. LOCK_HASHES holds each provider's
-// hashes separated by spaces, with a space at both ends.
-let LOCK_ADDRS = [Text]
-let LOCK_VERSIONS = [Text]
-let LOCK_HASHES = [Text]
-
 // The paths of the provider blocks in a parsed lock file.
 pub fun lock_providers(index: Text): [Text]? {
     return hcl_blocks(index, "", "provider")?
@@ -22,32 +16,19 @@ pub fun block_version(index: Text, block: Text): Text {
     }
 }
 
-pub fun read_lock(path: Text): Null? {
-    LOCK_ADDRS = [Text]
-    LOCK_VERSIONS = [Text]
-    LOCK_HASHES = [Text]
+// Adds the locked providers to parallel arrays. A provider's hashes are one text,
+// separated by spaces, with a space at both ends.
+pub fun read_lock(path: Text, ref addrs: [Text], ref versions: [Text], ref hashes: [Text]): Null? {
     const index = hcl_parse_file(path)?
     for block in lock_providers(index)? {
-        let hashes = " "
+        let joined = " "
         if hcl_has(index, "{block}.hashes") {
             for hash in hcl_values(index, "{block}.hashes")? {
-                hashes += "{hash} "
+                joined += "{hash} "
             }
         }
-        LOCK_ADDRS += [block_addr(index, block)?]
-        LOCK_VERSIONS += [block_version(index, block)]
-        LOCK_HASHES += [hashes]
+        addrs += [block_addr(index, block)?]
+        versions += [block_version(index, block)]
+        hashes += [joined]
     }
-}
-
-pub fun lock_addrs(): [Text] {
-    return LOCK_ADDRS
-}
-
-pub fun lock_versions(): [Text] {
-    return LOCK_VERSIONS
-}
-
-pub fun lock_hashes(): [Text] {
-    return LOCK_HASHES
 }
