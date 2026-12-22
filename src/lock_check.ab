@@ -2,13 +2,16 @@ import { file_exists } from "std/fs"
 import { split_lines, starts_with, text_contains } from "std/text"
 import { provider_ready } from "mirror.ab"
 import { host_arch } from "platform.ab"
-import { lock_addrs, lock_hashes, lock_versions, read_lock } from "lock.ab"
+import { read_lock } from "lock.ab"
 
 // Whether `tofu providers lock` has anything to add. When it has not, running it
 // would still query the registry and download every linux package.
 pub fun needs_lock(tofu: Text, dir: Text, cert_file: Text, lock_file: Text, mirror: Text, answers: Text): Bool {
     if not file_exists(lock_file): return true
-    read_lock(lock_file) failed {
+    let addrs = [Text]
+    let versions = [Text]
+    let hashes = [Text]
+    read_lock(lock_file, addrs, versions, hashes) failed {
         return true
     }
     const tree = $ SSL_CERT_FILE="{cert_file}" "{tofu}" -chdir="{dir}" providers -no-color 2>/dev/null $ failed {
@@ -16,7 +19,7 @@ pub fun needs_lock(tofu: Text, dir: Text, cert_file: Text, lock_file: Text, mirr
     }
     const required = trust $ printf '%s\n' "{tree}" | grep -oE 'provider\[[^]]+\]' | sed -e 's/^provider.//' -e 's/.\$//' | sort -u $
     let locked = " "
-    for addr in lock_addrs() {
+    for addr in addrs {
         locked += "{addr} "
     }
     for addr in split_lines(required) {
@@ -24,9 +27,7 @@ pub fun needs_lock(tofu: Text, dir: Text, cert_file: Text, lock_file: Text, mirr
         if not text_contains(locked, " {addr} "): return true
     }
     const arch = host_arch()
-    const versions = lock_versions()
-    const hashes = lock_hashes()
-    for i, addr in lock_addrs() {
+    for i, addr in addrs {
         if not provider_ready(addr, versions[i], hashes[i], arch, mirror, answers): return true
     }
     return false

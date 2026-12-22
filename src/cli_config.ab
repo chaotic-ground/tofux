@@ -2,7 +2,6 @@ import { env_var_get } from "std/env"
 import { file_exists, file_read, file_write } from "std/fs"
 import { split_lines, starts_with, trim } from "std/text"
 import { die } from "error.ab"
-import { mirror_addrs } from "mirror.ab"
 
 fun user_cli_config(): Text {
     const explicit = trust env_var_get("TF_CLI_CONFIG_FILE")
@@ -16,10 +15,9 @@ fun user_cli_config(): Text {
 }
 
 // Writes a CLI config that keeps the user's settings and installs the providers
-// in mirror_addrs from the mirror only, every other one from its registry.
-pub fun write_cli_config(out: Text, mirror: Text): Null {
+// in `addrs` from the mirror only, every other one from its registry.
+pub fun write_cli_config(out: Text, mirror: Text, addrs: [Text]): Null {
     const user = user_cli_config()
-    const addrs = mirror_addrs()
     let config = ""
     if user != "" and file_exists(user) {
         const content = trust file_read(user)

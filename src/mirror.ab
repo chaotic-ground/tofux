@@ -2,14 +2,13 @@ import { dir_create, file_exists, file_read, file_write } from "std/fs"
 import { split, text_contains, trim } from "std/text"
 import { die } from "error.ab"
 import { sha256_hex, zip_h1 } from "hash.ab"
-import { lock_addrs, lock_hashes, lock_versions } from "lock.ab"
 import { msg } from "message.ab"
 import { host_arch } from "platform.ab"
 import { android_build, curl_text, json_field, providers_api, resolve_url } from "registry.ab"
 
-fun fetch_provider(addr: Text, version: Text, arch: Text, dest: Text, hashes: Text): Null {
+fun fetch_provider(addr: Text, version: Text, arch: Text, dest: Text, hashes: Text, ref apis: [Text]): Null {
     const parts = split(addr, "/")
-    const api = providers_api(parts[0])
+    const api = providers_api(parts[0], apis)
     const meta_url = "{api}{parts[1]}/{parts[2]}/{version}/download/linux/{arch}"
     const meta = curl_text(meta_url) failed {
         die("{addr} {version} has no linux_{arch} build in its registry, so it cannot run on Termux")
@@ -42,9 +41,6 @@ fun fetch_provider(addr: Text, version: Text, arch: Text, dest: Text, hashes: Te
     trust $ mv "{tmp}" "{dest}" $
 }
 
-// Locked providers served from the mirror (those without an android build).
-let MIRROR_ADDRS = [Text]
-
 // Whether the mirror holds a package of the provider that matches the lock.
 fun mirrored(zip: Text, hashes: Text): Bool {
     if not file_exists(zip) or not file_exists("{zip}.h1"): return false
@@ -54,33 +50,32 @@ fun mirrored(zip: Text, hashes: Text): Bool {
 }
 
 // Leaves a locked provider with an android build to tofu, and puts the verified
-// linux build of any other in the mirror. One already there costs no request.
-fun place_provider(addr: Text, version: Text, hashes: Text, arch: Text, mirror: Text, answers: Text): Null {
-    if version == "": return null
+// linux build of any other in the mirror. Returns whether the mirror serves it.
+fun place_provider(addr: Text, version: Text, hashes: Text, arch: Text, mirror: Text, answers: Text, ref apis: [Text]): Bool {
+    if version == "": return false
     const parts = split(addr, "/")
     const zip = "{mirror}/{addr}/terraform-provider-{parts[2]}_{version}_android_{arch}.zip"
     const answered = file_exists("{answers}/{addr}/{version}_{arch}")
-    if not answered and mirrored(zip, hashes) {
-        MIRROR_ADDRS += [addr]
-        return null
-    }
-    if android_build(addr, version, arch, answers): return null
+    // A provider already in the mirror costs no request.
+    if not answered and mirrored(zip, hashes): return true
+    if android_build(addr, version, arch, answers, apis): return false
     if not mirrored(zip, hashes) {
         trust $ rm -f "{zip}" "{zip}.h1" $
-        fetch_provider(addr, version, arch, zip, hashes)
+        fetch_provider(addr, version, arch, zip, hashes, apis)
     }
-    MIRROR_ADDRS += [addr]
+    return true
 }
 
-// Places every provider of the lock file. (The loop has no `continue`: in
-// Amber 0.6.0-alpha it skips the index increment of `for i, x in ...`.)
-pub fun prepare_mirror(mirror: Text, answers: Text): Null {
+// Places the locked providers and returns those the mirror serves. (No `continue`:
+// in Amber 0.6.0-alpha it skips the index increment of `for i, x in ...`.)
+pub fun prepare_mirror(addrs: [Text], versions: [Text], hashes: [Text], mirror: Text, answers: Text): [Text] {
     const arch = host_arch()
-    const versions = lock_versions()
-    const hashes = lock_hashes()
-    for i, addr in lock_addrs() {
-        place_provider(addr, versions[i], hashes[i], arch, mirror, answers)
+    let apis = [Text]
+    let served = [Text]
+    for i, addr in addrs {
+        if place_provider(addr, versions[i], hashes[i], arch, mirror, answers, apis): served += [addr]
     }
+    return served
 }
 
 // Whether a locked provider is known to have an android build, or is in the
@@ -94,8 +89,4 @@ pub fun provider_ready(addr: Text, version: Text, hashes: Text, arch: Text, mirr
     if not file_exists("{zip}.h1"): return false
     const h1 = trim(trust file_read("{zip}.h1"))
     return text_contains(hashes, " {h1} ") and mirrored(zip, hashes)
-}
-
-pub fun mirror_addrs(): [Text] {
-    return MIRROR_ADDRS
 }

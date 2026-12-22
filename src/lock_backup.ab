@@ -1,27 +1,31 @@
 import { msg } from "message.ab"
 
-// Set while `init -upgrade` has the lock file moved aside: the path of the
-// original, which is put back if tofux or tofu fails.
-let LOCK_FILE = ""
-let LOCK_BACKUP = ""
+// The lock file while `init -upgrade` has it moved aside, else "". It is global
+// because `die` puts the file back, and any function may call `die`.
+let MOVED_LOCK = ""
 
-pub fun restore_lock(): Null {
-    if LOCK_BACKUP == "": return null
-    trust $ mv -f "{LOCK_BACKUP}" "{LOCK_FILE}" $
-    msg("{LOCK_FILE} is left as it was")
-    LOCK_BACKUP = ""
+fun backup_of(lock_file: Text): Text {
+    return "{lock_file}.tofux-old"
 }
 
-// Moves the lock file aside, to be put back by restore_lock.
-pub fun back_up_lock(lock_file: Text, backup: Text): Null? {
+pub fun restore_lock(): Null {
+    if MOVED_LOCK == "": return null
+    trust $ mv -f "{backup_of(MOVED_LOCK)}" "{MOVED_LOCK}" $
+    msg("{MOVED_LOCK} is left as it was")
+    MOVED_LOCK = ""
+}
+
+// Moves the lock file aside, to be put back by restore_lock. Returns where.
+pub fun back_up_lock(lock_file: Text): Text? {
+    const backup = backup_of(lock_file)
     $ mv -f "{lock_file}" "{backup}" $?
-    LOCK_FILE = lock_file
-    LOCK_BACKUP = backup
+    MOVED_LOCK = lock_file
+    return backup
 }
 
 // Drops the original, as the new lock file is good.
 pub fun discard_backup(): Null {
-    if LOCK_BACKUP == "": return null
-    trust $ rm -f "{LOCK_BACKUP}" $
-    LOCK_BACKUP = ""
+    if MOVED_LOCK == "": return null
+    trust $ rm -f "{backup_of(MOVED_LOCK)}" $
+    MOVED_LOCK = ""
 }
