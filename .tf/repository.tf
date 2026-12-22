@@ -5,6 +5,7 @@ module "repo" {
   description = "Run OpenTofu on Termux with the providers your lock file already names"
   topics      = ["opentofu", "termux", "android"]
   required_checks = [
+    "ablint",
     "actionlint",
     "build",
     "no-long-comments",
