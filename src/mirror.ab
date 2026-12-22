@@ -1,10 +1,11 @@
 import { dir_create, file_exists, file_read, file_write } from "std/fs"
 import { split, text_contains, trim } from "std/text"
+import { json_get_text } from "github.com/chaotic-ground/ambeson/ambeson.ab"
 import { die } from "error.ab"
 import { sha256_hex, zip_h1 } from "hash.ab"
 import { msg } from "message.ab"
 import { host_arch } from "platform.ab"
-import { android_build, curl_text, json_field, providers_api, resolve_url } from "registry.ab"
+import { android_build, curl_text, providers_api, resolve_url } from "registry.ab"
 
 fun fetch_provider(addr: Text, version: Text, arch: Text, dest: Text, hashes: Text, ref apis: [Text]): Null {
     const parts = split(addr, "/")
@@ -13,8 +14,13 @@ fun fetch_provider(addr: Text, version: Text, arch: Text, dest: Text, hashes: Te
     const meta = curl_text(meta_url) failed {
         die("{addr} {version} has no linux_{arch} build in its registry, so it cannot run on Termux")
     }
-    const url = resolve_url(meta_url, trust json_field(meta, ".download_url"))
-    const shasum = trust json_field(meta, ".shasum")
+    const download_url = json_get_text(meta, ".download_url") failed {
+        die("{addr} {version}: the registry gives no download URL ({meta_url})")
+    }
+    const shasum = json_get_text(meta, ".shasum") failed {
+        die("{addr} {version}: the registry gives no checksum ({meta_url})")
+    }
+    const url = resolve_url(meta_url, download_url)
 
     msg("downloading {addr} {version} (linux_{arch})")
     const dir = trust $ dirname "{dest}" $

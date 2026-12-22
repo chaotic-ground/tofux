@@ -6,3 +6,23 @@ name = "github.com/chaotic-ground/amber-hcl-read"
 rev = "8a1937165d99825b9180ad8c42f3b67762ccaafc"
 requested = "main"
 checksum = "sha256:c2971f4d6e4bd6e56748a6ef7bfcfe94cd7e3e962642ca5e70576d81a6de328c"
+
+[[package]]
+name = "github.com/chaotic-ground/amber-json-escape"
+rev = "36e27bc29c4f1c2cfe0a9f144e93d9a901721cde"
+requested = "main"
+checksum = "sha256:e8d58a0a1d3da4164729a3c3004d3bdffb6085a6f499f635804bf6d25810ba76"
+
+[[package]]
+name = "github.com/chaotic-ground/amber-json-path"
+rev = "44fa21587a888e3ab0e97b97a4bc01df160343b7"
+requested = "main"
+checksum = "sha256:0f4be4afb23ee33772756c62c266a53aa8fe6991ad89963e284383294e53db05"
+dependencies = ["github.com/chaotic-ground/amber-json-escape@36e27bc29c4f1c2cfe0a9f144e93d9a901721cde"]
+
+[[package]]
+name = "github.com/chaotic-ground/ambeson"
+rev = "dfd2dd2d825c6ed2a567c9e08cf36e63fc34ea57"
+requested = "main"
+checksum = "sha256:dbefa609fd6979561aa6d36b117b6ca26941cef3bca5cd0a8f1f2099aab4cabc"
+dependencies = ["github.com/chaotic-ground/amber-json-escape@36e27bc29c4f1c2cfe0a9f144e93d9a901721cde", "github.com/chaotic-ground/amber-json-path@44fa21587a888e3ab0e97b97a4bc01df160343b7"]

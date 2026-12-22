@@ -5,7 +5,7 @@ the providers your project already uses, without changing your project or its
 lock file.
 
 ```sh
-pkg install opentofu proot jq unzip
+pkg install opentofu proot unzip
 curl -fsSLo $PREFIX/bin/tofux https://github.com/chaotic-ground/tofux/releases/latest/download/tofux
 chmod +x $PREFIX/bin/tofux
 tofux init
@@ -161,7 +161,8 @@ change.
 tofux is written in [Amber](https://amber-lang.com), which compiles to Bash.
 The released `tofux` script is built by CI from `src/main.ab` with Amber
 0.6.0-alpha. It reads lock files with
-[amber-hcl-read](https://github.com/chaotic-ground/amber-hcl-read), which
+[amber-hcl-read](https://github.com/chaotic-ground/amber-hcl-read) and registry
+answers with [ambeson](https://github.com/chaotic-ground/ambeson), which
 [Jura](https://github.com/chaotic-ground/jura) installs:
 
 ```sh
