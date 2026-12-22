@@ -7,6 +7,22 @@ import { msg } from "message.ab"
 import { host_arch } from "platform.ab"
 import { android_build, curl_text, providers_api, resolve_url } from "registry.ab"
 
+// Where the packages for tofu are kept, under the cache directory.
+pub fun mirror_dir(cache_dir: Text): Text {
+    return "{cache_dir}/mirror"
+}
+
+// Where the answers of `android_build` are kept.
+fun answers_dir(cache_dir: Text): Text {
+    return "{cache_dir}/android"
+}
+
+// The path of a provider's package in the mirror.
+fun mirror_zip(cache_dir: Text, addr: Text, version: Text, arch: Text): Text {
+    const parts = split(addr, "/")
+    return "{mirror_dir(cache_dir)}/{addr}/terraform-provider-{parts[2]}_{version}_android_{arch}.zip"
+}
+
 fun fetch_provider(addr: Text, version: Text, arch: Text, dest: Text, hashes: Text, ref apis: [Text]): Null {
     const parts = split(addr, "/")
     const api = providers_api(parts[0], apis)
@@ -57,10 +73,10 @@ fun mirrored(zip: Text, hashes: Text): Bool {
 
 // Leaves a locked provider with an android build to tofu, and puts the verified
 // linux build of any other in the mirror. Returns whether the mirror serves it.
-fun place_provider(addr: Text, version: Text, hashes: Text, arch: Text, mirror: Text, answers: Text, ref apis: [Text]): Bool {
+fun place_provider(addr: Text, version: Text, hashes: Text, arch: Text, cache_dir: Text, ref apis: [Text]): Bool {
     if version == "": return false
-    const parts = split(addr, "/")
-    const zip = "{mirror}/{addr}/terraform-provider-{parts[2]}_{version}_android_{arch}.zip"
+    const answers = answers_dir(cache_dir)
+    const zip = mirror_zip(cache_dir, addr, version, arch)
     const answered = file_exists("{answers}/{addr}/{version}_{arch}")
     // A provider already in the mirror costs no request.
     if not answered and mirrored(zip, hashes): return true
@@ -74,24 +90,23 @@ fun place_provider(addr: Text, version: Text, hashes: Text, arch: Text, mirror: 
 
 // Places the locked providers and returns those the mirror serves. (No `continue`:
 // in Amber 0.6.0-alpha it skips the index increment of `for i, x in ...`.)
-pub fun prepare_mirror(addrs: [Text], versions: [Text], hashes: [Text], mirror: Text, answers: Text): [Text] {
+pub fun prepare_mirror(addrs: [Text], versions: [Text], hashes: [Text], cache_dir: Text): [Text] {
     const arch = host_arch()
     let apis = [Text]
     let served = [Text]
     for i, addr in addrs {
-        if place_provider(addr, versions[i], hashes[i], arch, mirror, answers, apis): served += [addr]
+        if place_provider(addr, versions[i], hashes[i], arch, cache_dir, apis): served += [addr]
     }
     return served
 }
 
 // Whether a locked provider is known to have an android build, or is in the
 // mirror with the h1 of its package in the lock file.
-pub fun provider_ready(addr: Text, version: Text, hashes: Text, arch: Text, mirror: Text, answers: Text): Bool {
+pub fun provider_ready(addr: Text, version: Text, hashes: Text, arch: Text, cache_dir: Text): Bool {
     if version == "": return false
-    const answer = "{answers}/{addr}/{version}_{arch}"
+    const answer = "{answers_dir(cache_dir)}/{addr}/{version}_{arch}"
     if file_exists(answer) and trim(trust file_read(answer)) == "yes": return true
-    const parts = split(addr, "/")
-    const zip = "{mirror}/{addr}/terraform-provider-{parts[2]}_{version}_android_{arch}.zip"
+    const zip = mirror_zip(cache_dir, addr, version, arch)
     if not file_exists("{zip}.h1"): return false
     const h1 = trim(trust file_read("{zip}.h1"))
     return text_contains(hashes, " {h1} ") and mirrored(zip, hashes)
