@@ -1,0 +1,8 @@
+import { restore_lock } from "lock_backup.ab"
+import { msg } from "message.ab"
+
+pub fun die(message: Text): Null {
+    msg("error: {message}")
+    restore_lock()
+    exit(1)
+}

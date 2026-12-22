@@ -1,0 +1,22 @@
+import { env_var_get, uname_machine } from "std/env"
+import { starts_with } from "std/text"
+import { die } from "error.ab"
+
+// Value of an environment variable, or the default when it is unset or empty.
+pub fun env_or(name: Text, default: Text): Text {
+    const value = trust env_var_get(name)
+    if value == "": return default
+    return value
+}
+
+pub fun host_arch(): Text {
+    const machine = uname_machine()
+    if {
+        machine == "aarch64" or machine == "arm64": return "arm64"
+        starts_with(machine, "armv7") or machine == "armv8l" or machine == "arm": return "arm"
+        machine == "x86_64": return "amd64"
+        machine == "i386" or machine == "i686": return "386"
+    }
+    die("unsupported CPU architecture: {machine}")
+    return ""
+}

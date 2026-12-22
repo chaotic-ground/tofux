@@ -28,7 +28,7 @@ jobs:
           jura-version: ${{ env.JURA_VERSION }}
           install: true
       - name: Check
-        run: amber check tofux.ab
+        run: amber check src/main.ab
       - name: Build
         run: ./build.sh
       # The output is generated, so it is only checked for syntax.

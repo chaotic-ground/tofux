@@ -1,0 +1,5 @@
+pub const PROG = "tofux"
+
+pub fun msg(message: Text): Null {
+    trust $ printf '%s: %s\n' "{PROG}" "{message}" >&2 $
+}

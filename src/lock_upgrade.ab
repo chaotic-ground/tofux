@@ -1,0 +1,108 @@
+import { file_read } from "std/fs"
+import { replace, split_lines, starts_with } from "std/text"
+import { hcl_parse, hcl_source } from "github.com/chaotic-ground/amber-hcl-read/hcl_read.ab"
+import { die } from "error.ab"
+import { msg } from "message.ab"
+import { back_up_lock } from "lock_backup.ab"
+import { block_addr, block_version, lock_providers } from "lock.ab"
+
+// Provider blocks of a lock file, verbatim, as parallel arrays, and the
+// comment lines above the first one.
+let BLOCK_ADDRS = [Text]
+let BLOCK_VERSIONS = [Text]
+let BLOCK_TEXTS = [Text]
+let BLOCK_HEADER = ""
+
+fun read_blocks(path: Text): Null? {
+    BLOCK_ADDRS = [Text]
+    BLOCK_VERSIONS = [Text]
+    BLOCK_TEXTS = [Text]
+    BLOCK_HEADER = ""
+    const content = file_read(path)?
+    const index = hcl_parse(content)?
+    for line in split_lines(content) {
+        if starts_with(line, "provider \""): break
+        if starts_with(line, "#"): BLOCK_HEADER += "{line}\n"
+    }
+    for block in lock_providers(index)? {
+        BLOCK_ADDRS += [block_addr(index, block)?]
+        BLOCK_VERSIONS += [block_version(index, block)]
+        BLOCK_TEXTS += [hcl_source(content, index, block)? + "\n"]
+    }
+}
+
+// The verbatim block of a provider in the old lock file when the upgrade
+// kept its version, or "".
+fun kept_block(addr: Text, version: Text, old_addrs: [Text], old_versions: [Text], old_texts: [Text]): Text {
+    for i, old in old_addrs {
+        if old == addr and old_versions[i] == version: return old_texts[i]
+    }
+    return ""
+}
+
+// The version of a provider in the old lock file, or "".
+fun old_version(addr: Text, old_addrs: [Text], old_versions: [Text]): Text {
+    for i, old in old_addrs {
+        if old == addr: return old_versions[i]
+    }
+    return ""
+}
+
+// Locks the newest versions the constraints allow. A provider whose version does
+// not change gets its old block back, so hashes from other machines stay.
+pub fun upgrade_lock(tofu: Text, dir: Text, cert_file: Text, lock_file: Text, arch: Text, log: Text): Null {
+    const backup = "{lock_file}.tofux-old"
+    back_up_lock(lock_file, backup) failed {
+        die("cannot move {lock_file} aside")
+    }
+
+    $ SSL_CERT_FILE="{cert_file}" "{tofu}" -chdir="{dir}" providers lock -platform="linux_{arch}" -no-color >"{log}" 2>&1 $ failed {
+        trust $ cat "{log}" >&2 $
+        die("could not lock the newest providers for linux_{arch}")
+    }
+
+    read_blocks(backup) failed {
+        die("cannot read {backup}")
+    }
+    const old_addrs = BLOCK_ADDRS
+    const old_versions = BLOCK_VERSIONS
+    const old_texts = BLOCK_TEXTS
+    read_blocks(lock_file) failed {
+        die("cannot read {lock_file}")
+    }
+
+    let content = ""
+    if BLOCK_HEADER != "": content = "{BLOCK_HEADER}\n"
+    for i, addr in BLOCK_ADDRS {
+        if i > 0: content += "\n"
+        let block = kept_block(addr, BLOCK_VERSIONS[i], old_addrs, old_versions, old_texts)
+        if block == "" {
+            block = BLOCK_TEXTS[i]
+            const was = old_version(addr, old_addrs, old_versions)
+            if was == "": msg("locked {addr} {BLOCK_VERSIONS[i]}")
+            else: msg("upgrading {addr} {was} -> {BLOCK_VERSIONS[i]}")
+        }
+        content += block
+    }
+    // printf, as file_write would add a newline at the end.
+    $ printf '%s' "{content}" >"{lock_file}" $ failed {
+        die("cannot write {lock_file}")
+    }
+}
+
+// Whether the init arguments ask for -upgrade, which tofu parses as a Go bool
+// flag: -upgrade=true and the -- forms count, and the last one wins.
+pub fun wants_upgrade(args: [Text]): Bool {
+    let upgrade = false
+    for arg in args {
+        let flag = arg
+        if starts_with(flag, "--"): flag = replace(flag, "--", "-")
+        if flag == "-upgrade": upgrade = true
+        if starts_with(flag, "-upgrade=") {
+            const value = replace(flag, "-upgrade=", "")
+            if value == "1" or value == "t" or value == "T" or value == "true" or value == "TRUE" or value == "True": upgrade = true
+            if value == "0" or value == "f" or value == "F" or value == "false" or value == "FALSE" or value == "False": upgrade = false
+        }
+    }
+    return upgrade
+}

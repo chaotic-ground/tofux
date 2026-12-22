@@ -1,0 +1,27 @@
+import { msg } from "message.ab"
+
+// Set while `init -upgrade` has the lock file moved aside: the path of the
+// original, which is put back if tofux or tofu fails.
+let LOCK_FILE = ""
+let LOCK_BACKUP = ""
+
+pub fun restore_lock(): Null {
+    if LOCK_BACKUP == "": return null
+    trust $ mv -f "{LOCK_BACKUP}" "{LOCK_FILE}" $
+    msg("{LOCK_FILE} is left as it was")
+    LOCK_BACKUP = ""
+}
+
+// Moves the lock file aside, to be put back by restore_lock.
+pub fun back_up_lock(lock_file: Text, backup: Text): Null? {
+    $ mv -f "{lock_file}" "{backup}" $?
+    LOCK_FILE = lock_file
+    LOCK_BACKUP = backup
+}
+
+// Drops the original, as the new lock file is good.
+pub fun discard_backup(): Null {
+    if LOCK_BACKUP == "": return null
+    trust $ rm -f "{LOCK_BACKUP}" $
+    LOCK_BACKUP = ""
+}
