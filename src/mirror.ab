@@ -1,0 +1,103 @@
+import { dir_create, file_exists, file_read, file_write } from "std/fs"
+import { split, text_contains, trim } from "std/text"
+import { die } from "error.ab"
+import { sha256_hex, zip_h1 } from "hash.ab"
+import { lock_addrs, lock_hashes, lock_versions } from "lock.ab"
+import { msg } from "message.ab"
+import { host_arch } from "platform.ab"
+import { android_build, curl_text, json_field, providers_api, resolve_url } from "registry.ab"
+
+fun fetch_provider(addr: Text, version: Text, arch: Text, dest: Text, hashes: Text): Null {
+    const parts = split(addr, "/")
+    const api = providers_api(parts[0])
+    const meta_url = "{api}{parts[1]}/{parts[2]}/{version}/download/linux/{arch}"
+    const meta = curl_text(meta_url) failed {
+        die("{addr} {version} has no linux_{arch} build in its registry, so it cannot run on Termux")
+    }
+    const url = resolve_url(meta_url, trust json_field(meta, ".download_url"))
+    const shasum = trust json_field(meta, ".shasum")
+
+    msg("downloading {addr} {version} (linux_{arch})")
+    const dir = trust $ dirname "{dest}" $
+    trust dir_create(dir)
+    const tmp = $ mktemp "{dest}.XXXXXX" $ failed {
+        die("cannot write to {dir}")
+    }
+    $ curl -fsSL --retry 3 --proto '=https' --tlsv1.2 -o "{tmp}" "{url}" $ failed {
+        trust $ rm -f "{tmp}" $
+        die("download failed: {url}")
+    }
+
+    const got = trust sha256_hex(tmp)
+    if got != shasum {
+        trust $ rm -f "{tmp}" $
+        die("{addr} {version}: checksum does not match what the registry announced")
+    }
+    const h1 = trust zip_h1(tmp)
+    if not text_contains(hashes, " zh:{got} ") and not text_contains(hashes, " {h1} ") {
+        trust $ rm -f "{tmp}" $
+        die("{addr} {version}: the linux_{arch} package matches none of the hashes in .terraform.lock.hcl; refusing to use it")
+    }
+    trust file_write("{dest}.h1", "{h1}\n")
+    trust $ mv "{tmp}" "{dest}" $
+}
+
+// Locked providers served from the mirror (those without an android build).
+let MIRROR_ADDRS = [Text]
+
+// Whether the mirror holds a package of the provider that matches the lock.
+fun mirrored(zip: Text, hashes: Text): Bool {
+    if not file_exists(zip) or not file_exists("{zip}.h1"): return false
+    const sum = trust sha256_hex(zip)
+    const h1 = trim(trust file_read("{zip}.h1"))
+    return text_contains(hashes, " zh:{sum} ") or text_contains(hashes, " {h1} ")
+}
+
+// Decides where tofu gets one locked provider. One with an android build is
+// installed by tofu from its registry as usual. One without is put into the
+// mirror, as its linux build verified against the lock file. A provider
+// already in the mirror costs no request.
+fun place_provider(addr: Text, version: Text, hashes: Text, arch: Text, mirror: Text, answers: Text): Null {
+    if version == "": return null
+    const parts = split(addr, "/")
+    const zip = "{mirror}/{addr}/terraform-provider-{parts[2]}_{version}_android_{arch}.zip"
+    const answered = file_exists("{answers}/{addr}/{version}_{arch}")
+    if not answered and mirrored(zip, hashes) {
+        MIRROR_ADDRS += [addr]
+        return null
+    }
+    if android_build(addr, version, arch, answers): return null
+    if not mirrored(zip, hashes) {
+        trust $ rm -f "{zip}" "{zip}.h1" $
+        fetch_provider(addr, version, arch, zip, hashes)
+    }
+    MIRROR_ADDRS += [addr]
+}
+
+// Places every provider of the lock file. (The loop has no `continue`: in
+// Amber 0.6.0-alpha it skips the index increment of `for i, x in ...`.)
+pub fun prepare_mirror(mirror: Text, answers: Text): Null {
+    const arch = host_arch()
+    const versions = lock_versions()
+    const hashes = lock_hashes()
+    for i, addr in lock_addrs() {
+        place_provider(addr, versions[i], hashes[i], arch, mirror, answers)
+    }
+}
+
+// Whether a locked provider is known to have an android build, or is in the
+// mirror with the h1 of its package in the lock file.
+pub fun provider_ready(addr: Text, version: Text, hashes: Text, arch: Text, mirror: Text, answers: Text): Bool {
+    if version == "": return false
+    const answer = "{answers}/{addr}/{version}_{arch}"
+    if file_exists(answer) and trim(trust file_read(answer)) == "yes": return true
+    const parts = split(addr, "/")
+    const zip = "{mirror}/{addr}/terraform-provider-{parts[2]}_{version}_android_{arch}.zip"
+    if not file_exists("{zip}.h1"): return false
+    const h1 = trim(trust file_read("{zip}.h1"))
+    return text_contains(hashes, " {h1} ") and mirrored(zip, hashes)
+}
+
+pub fun mirror_addrs(): [Text] {
+    return MIRROR_ADDRS
+}

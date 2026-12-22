@@ -1,0 +1,77 @@
+import { dir_create, file_exists, file_read, file_write } from "std/fs"
+import { ends_with, split, starts_with, trim } from "std/text"
+import { die } from "error.ab"
+
+pub fun curl_text(url: Text): Text? {
+    return $ curl -fsSL --retry 3 --proto '=https' --tlsv1.2 "{url}" $?
+}
+
+pub fun json_field(json: Text, filter: Text): Text? {
+    return $ printf '%s' "{json}" | jq -r "{filter}" $?
+}
+
+// Resolves a possibly relative URL against a base URL.
+pub fun resolve_url(base: Text, target: Text): Text {
+    if {
+        starts_with(target, "https://") or starts_with(target, "http://"): return target
+        starts_with(target, "//"): return "https:{target}"
+        starts_with(target, "/") {
+            const parts = split(base, "/")
+            return "{parts[0]}//{parts[2]}{target}"
+        }
+    }
+    const parts = split(base, "/")
+    let dir = ""
+    for i, part in parts {
+        if i == len(parts) - 1: break
+        dir += "{part}/"
+    }
+    return "{dir}{target}"
+}
+
+// Provider API base URL of each registry host seen in this run, so the
+// discovery document is fetched once per host rather than once per provider.
+let API_HOSTS = [Text]
+let API_URLS = [Text]
+
+pub fun providers_api(host: Text): Text {
+    for i, known in API_HOSTS {
+        if known == host: return API_URLS[i]
+    }
+    const discovery = "https://{host}/.well-known/terraform.json"
+    const body = curl_text(discovery) failed {
+        die("cannot reach the provider registry at {host}")
+    }
+    const path = trust json_field(body, ".[\"providers.v1\"] // empty")
+    if path == "": die("{host} does not offer a provider registry")
+    let api = resolve_url(discovery, path)
+    if not ends_with(api, "/"): api += "/"
+    API_HOSTS += [host]
+    API_URLS += [api]
+    return api
+}
+
+// HTTP status of a GET request, or "000" when there is no answer.
+fun http_status(url: Text): Text {
+    return trust $ curl -sSL --retry 3 --proto '=https' --tlsv1.2 -o /dev/null -w '%\{http_code}' "{url}" $
+}
+
+// Whether the registry has an android build of a provider version. The
+// answer is kept in ANSWERS, one file per provider version and CPU: release
+// packages do not change, so it is asked once.
+pub fun android_build(addr: Text, version: Text, arch: Text, answers: Text): Bool {
+    const file = "{answers}/{addr}/{version}_{arch}"
+    if file_exists(file): return trim(trust file_read(file)) == "yes"
+    const parts = split(addr, "/")
+    const url = "{providers_api(parts[0])}{parts[1]}/{parts[2]}/{version}/download/android/{arch}"
+    const code = http_status(url)
+    let answer = ""
+    if {
+        code == "200": answer = "yes"
+        code == "404": answer = "no"
+        else: die("cannot tell whether {addr} {version} has an android build (HTTP {code} from {url})")
+    }
+    trust dir_create("{answers}/{addr}")
+    trust file_write(file, "{answer}\n")
+    return answer == "yes"
+}

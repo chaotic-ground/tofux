@@ -1,0 +1,21 @@
+import { ends_with, split_lines } from "std/text"
+
+pub fun sha256_hex(path: Text): Text? {
+    return $ sha256sum "{path}" | cut -d' ' -f1 $?
+}
+
+// The "h1:" hash OpenTofu records for a package: a SHA-256 over the sorted
+// list of "<sha256>  <path>" lines of the files inside the zip.
+pub fun zip_h1(zip: Text): Text? {
+    const names = $ unzip -Z1 "{zip}" | LC_ALL=C sort $?
+    let summary = ""
+    for name in split_lines(names) {
+        if name == "" or ends_with(name, "/"): continue
+        const sum = $ unzip -p "{zip}" "{name}" | sha256sum | cut -d' ' -f1 $?
+        summary += "{sum}  {name}\n"
+    }
+    const hex = $ printf '%s' "{summary}" | sha256sum | cut -d' ' -f1 $?
+    const escaped = $ printf '%s' "{hex}" | sed 's/../\\\\x&/g' $?
+    const encoded = $ printf "{escaped}" | base64 $?
+    return "h1:{encoded}"
+}

@@ -1,0 +1,150 @@
+// tofux - run OpenTofu on Termux with providers built for Linux.
+//
+// OpenTofu itself is packaged for Termux (android), but few providers are
+// released for android. Their Linux builds are statically linked and run on
+// Android, except that they look for /etc/resolv.conf and the system CA
+// bundle, which Android does not have. This wrapper:
+//
+//   1. on `init`, adds the linux checksums of the configured providers to
+//      the lock file (`tofu providers lock`, skipped when it has nothing
+//      to add). A locked provider with an android build is left to tofu.
+//      For every other one, it downloads the Linux build, checks it against
+//      the lock file, and puts it in a filesystem mirror under the android
+//      platform name. With -upgrade, the newest versions the constraints
+//      allow are locked first, and the lock file is put back if anything
+//      fails;
+//   2. runs tofu under proot with $PREFIX/etc/resolv.conf bound to
+//      /etc/resolv.conf and SSL_CERT_FILE pointing at Termux's CA bundle.
+//
+// Usage: tofux [tofu arguments...]
+//
+// https://github.com/chaotic-ground/tofux
+// SPDX-License-Identifier: MIT
+
+import { env_var_get, env_var_set, is_command } from "std/env"
+import { file_exists, temp_dir_create } from "std/fs"
+import { replace, starts_with } from "std/text"
+import { version } from "../.jurassic_park/package.ab"
+// Imports of these files have no "./": Amber keys files by the path as written,
+// so another spelling would compile a second copy with its own variables.
+import { write_cli_config } from "cli_config.ab"
+import { die } from "error.ab"
+import { discard_backup, restore_lock } from "lock_backup.ab"
+import { needs_lock } from "lock_check.ab"
+import { read_lock } from "lock.ab"
+import { upgrade_lock, wants_upgrade } from "lock_upgrade.ab"
+import { PROG } from "message.ab"
+import { prepare_mirror } from "mirror.ab"
+import { env_or, host_arch } from "platform.ab"
+
+fun usage(cache_dir: Text): Null {
+    echo("{PROG} {version()} - run OpenTofu on Termux with Linux provider builds")
+    echo("")
+    echo("Usage: {PROG} [tofu arguments...]")
+    echo("")
+    echo("Every argument is passed to tofu. On `init`, the providers are locked for")
+    echo("linux. Those without an android build are fetched, verified against")
+    echo(".terraform.lock.hcl, and served from {cache_dir}/mirror.")
+    echo("With `init -upgrade`, the newest versions the constraints allow are")
+    echo("locked first.")
+    echo("")
+    echo("Environment:")
+    echo("  TOFUX_TOFU         tofu binary to run (default: tofu in PATH)")
+    echo("  TOFUX_CACHE_DIR    where to keep the mirror (default: ~/.cache/{PROG})")
+    echo("  TOFUX_RESOLV_CONF  file bound to /etc/resolv.conf")
+    echo("  SSL_CERT_FILE      CA bundle (default: $PREFIX/etc/tls/cert.pem)")
+}
+
+main(argv) {
+    const args = argv[1..len(argv)]
+    const prefix = env_or("PREFIX", "/data/data/com.termux/files/usr")
+    const home = trust env_var_get("HOME")
+    const cache_dir = env_or("TOFUX_CACHE_DIR", "{env_or("XDG_CACHE_HOME", "{home}/.cache")}/{PROG}")
+    const mirror = "{cache_dir}/mirror"
+    const resolv_conf = env_or("TOFUX_RESOLV_CONF", "{prefix}/etc/resolv.conf")
+    const cert_file = env_or("SSL_CERT_FILE", "{prefix}/etc/tls/cert.pem")
+
+    if len(args) > 0 {
+        if args[0] == "--wrapper-help" {
+            usage(cache_dir)
+            exit(0)
+        }
+        if args[0] == "--wrapper-version" {
+            echo("{PROG} {version()}")
+            exit(0)
+        }
+    }
+
+    let tofu = trust env_var_get("TOFUX_TOFU")
+    if tofu == "": tofu = trust $ command -v tofu $
+    if tofu == "": die("tofu not found; install it with: pkg install opentofu")
+    if not is_command("proot"): die("proot not found; install it with: pkg install proot")
+    if not file_exists(resolv_conf): die("{resolv_conf} not found")
+    if not file_exists(cert_file): die("{cert_file} not found; install it with: pkg install ca-certificates")
+
+    // Find the working directory (-chdir) and the subcommand.
+    let dir = "."
+    let sub = ""
+    for arg in args {
+        if {
+            starts_with(arg, "-chdir="): dir = replace(arg, "-chdir=", "")
+            starts_with(arg, "-"): continue
+            else {
+                sub = arg
+                break
+            }
+        }
+    }
+    const lock_file = "{dir}/.terraform.lock.hcl"
+
+    if sub == "init" {
+        for tool in ["jq", "curl", "unzip", "sha256sum"] {
+            if not is_command(tool): die("{tool} not found; install it with pkg")
+        }
+        const arch = host_arch()
+        const workdir = temp_dir_create("{PROG}.XXXXXX", true, true) failed {
+            die("cannot create a temporary directory")
+        }
+
+        // providers lock reads the whole configuration, modules included.
+        // With -upgrade, the modules are upgraded first, as tofu init would,
+        // so that the constraints they set are the new ones.
+        const upgrade = wants_upgrade(args)
+        let update = ""
+        if upgrade: update = "-update"
+        const log = "{workdir}/log"
+        $ SSL_CERT_FILE="{cert_file}" "{tofu}" -chdir="{dir}" get {update} -no-color >"{log}" 2>&1 $ failed {
+            trust $ cat "{log}" >&2 $
+            die("could not install modules")
+        }
+        const answers = "{cache_dir}/android"
+        if {
+            upgrade and file_exists(lock_file) {
+                upgrade_lock(tofu, dir, cert_file, lock_file, arch, log)
+            }
+            needs_lock(tofu, dir, cert_file, lock_file, mirror, answers) {
+                // Keeps the versions already locked; adds new providers and
+                // the linux checksums.
+                $ SSL_CERT_FILE="{cert_file}" "{tofu}" -chdir="{dir}" providers lock -platform="linux_{arch}" -no-color >"{log}" 2>&1 $ failed {
+                    trust $ cat "{log}" >&2 $
+                    die("could not lock the providers for linux_{arch}")
+                }
+            }
+        }
+
+        if file_exists(lock_file) {
+            read_lock(lock_file) failed {
+                die("cannot read {lock_file}")
+            }
+            prepare_mirror(mirror, answers)
+        }
+        write_cli_config("{workdir}/tofurc", mirror)
+        trust env_var_set("TF_CLI_CONFIG_FILE", "{workdir}/tofurc")
+    }
+
+    $ SSL_CERT_FILE="{cert_file}" proot -b "{resolv_conf}:/etc/resolv.conf" "{tofu}" "{args}" $ exited(code) {
+        if code == 0: discard_backup()
+        restore_lock()
+        exit(code)
+    }
+}
