@@ -53,10 +53,8 @@ fun mirrored(zip: Text, hashes: Text): Bool {
     return text_contains(hashes, " zh:{sum} ") or text_contains(hashes, " {h1} ")
 }
 
-// Decides where tofu gets one locked provider. One with an android build is
-// installed by tofu from its registry as usual. One without is put into the
-// mirror, as its linux build verified against the lock file. A provider
-// already in the mirror costs no request.
+// Leaves a locked provider with an android build to tofu, and puts the verified
+// linux build of any other in the mirror. One already there costs no request.
 fun place_provider(addr: Text, version: Text, hashes: Text, arch: Text, mirror: Text, answers: Text): Null {
     if version == "": return null
     const parts = split(addr, "/")

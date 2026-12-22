@@ -1,25 +1,5 @@
 // tofux - run OpenTofu on Termux with providers built for Linux.
-//
-// OpenTofu itself is packaged for Termux (android), but few providers are
-// released for android. Their Linux builds are statically linked and run on
-// Android, except that they look for /etc/resolv.conf and the system CA
-// bundle, which Android does not have. This wrapper:
-//
-//   1. on `init`, adds the linux checksums of the configured providers to
-//      the lock file (`tofu providers lock`, skipped when it has nothing
-//      to add). A locked provider with an android build is left to tofu.
-//      For every other one, it downloads the Linux build, checks it against
-//      the lock file, and puts it in a filesystem mirror under the android
-//      platform name. With -upgrade, the newest versions the constraints
-//      allow are locked first, and the lock file is put back if anything
-//      fails;
-//   2. runs tofu under proot with $PREFIX/etc/resolv.conf bound to
-//      /etc/resolv.conf and SSL_CERT_FILE pointing at Termux's CA bundle.
-//
-// Usage: tofux [tofu arguments...]
-//
-// https://github.com/chaotic-ground/tofux
-// SPDX-License-Identifier: MIT
+// https://github.com/chaotic-ground/tofux SPDX-License-Identifier: MIT
 
 import { env_var_get, env_var_set, is_command } from "std/env"
 import { file_exists, temp_dir_create } from "std/fs"
@@ -106,9 +86,8 @@ main(argv) {
             die("cannot create a temporary directory")
         }
 
-        // providers lock reads the whole configuration, modules included.
-        // With -upgrade, the modules are upgraded first, as tofu init would,
-        // so that the constraints they set are the new ones.
+        // providers lock reads the modules too, so with -upgrade they are upgraded
+        // first, for the constraints they set to be the new ones.
         const upgrade = wants_upgrade(args)
         let update = ""
         if upgrade: update = "-update"

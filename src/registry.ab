@@ -56,9 +56,8 @@ fun http_status(url: Text): Text {
     return trust $ curl -sSL --retry 3 --proto '=https' --tlsv1.2 -o /dev/null -w '%\{http_code}' "{url}" $
 }
 
-// Whether the registry has an android build of a provider version. The
-// answer is kept in ANSWERS, one file per provider version and CPU: release
-// packages do not change, so it is asked once.
+// Whether the registry has an android build of a provider version. Release
+// packages do not change, so the answer is kept in a file under `answers`.
 pub fun android_build(addr: Text, version: Text, arch: Text, answers: Text): Bool {
     const file = "{answers}/{addr}/{version}_{arch}"
     if file_exists(file): return trim(trust file_read(file)) == "yes"

@@ -15,9 +15,8 @@ fun user_cli_config(): Text {
     return ""
 }
 
-// Writes a CLI config that keeps the user's settings (credentials, plugin
-// cache...) and installs the providers in mirror_addrs from the mirror only.
-// Every other provider is installed from its registry.
+// Writes a CLI config that keeps the user's settings and installs the providers
+// in mirror_addrs from the mirror only, every other one from its registry.
 pub fun write_cli_config(out: Text, mirror: Text): Null {
     const user = user_cli_config()
     const addrs = mirror_addrs()

@@ -48,12 +48,8 @@ fun old_version(addr: Text, old_addrs: [Text], old_versions: [Text]): Text {
     return ""
 }
 
-// `init -upgrade`: tofux can only offer tofu the versions the lock file
-// names, so it picks the new ones itself. The lock file is moved aside and
-// `tofu providers lock` locks the newest versions the constraints allow,
-// with their linux checksums. A provider whose version does not change gets
-// its old block back, so the hashes other machines recorded stay. The
-// original is kept until tofu succeeds, and put back if anything fails.
+// Locks the newest versions the constraints allow. A provider whose version does
+// not change gets its old block back, so hashes from other machines stay.
 pub fun upgrade_lock(tofu: Text, dir: Text, cert_file: Text, lock_file: Text, arch: Text, log: Text): Null {
     const backup = "{lock_file}.tofux-old"
     back_up_lock(lock_file, backup) failed {
@@ -94,9 +90,8 @@ pub fun upgrade_lock(tofu: Text, dir: Text, cert_file: Text, lock_file: Text, ar
     }
 }
 
-// Whether the init arguments ask for -upgrade. tofu parses it as a Go bool
-// flag, so -upgrade, -upgrade=true and the -- forms count, and the last one
-// wins.
+// Whether the init arguments ask for -upgrade, which tofu parses as a Go bool
+// flag: -upgrade=true and the -- forms count, and the last one wins.
 pub fun wants_upgrade(args: [Text]): Bool {
     let upgrade = false
     for arg in args {

@@ -4,12 +4,8 @@ import { provider_ready } from "mirror.ab"
 import { host_arch } from "platform.ab"
 import { lock_addrs, lock_hashes, lock_versions, read_lock } from "lock.ab"
 
-// Whether `tofu providers lock` has anything to add. It is skipped when
-// every provider the configuration requires is locked, and every locked
-// provider is either known to have an android build or already in the
-// mirror with the h1 of its package in the lock file. It would then lock
-// nothing new and record no checksum that is missing, but it would still
-// query the registry and download every linux package.
+// Whether `tofu providers lock` has anything to add. When it has not, running it
+// would still query the registry and download every linux package.
 pub fun needs_lock(tofu: Text, dir: Text, cert_file: Text, lock_file: Text, mirror: Text, answers: Text): Bool {
     if not file_exists(lock_file): return true
     read_lock(lock_file) failed {
