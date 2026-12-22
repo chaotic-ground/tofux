@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Compiles src/main.ab into the tofux script, with a shebang that works on
-# Termux without termux-exec.
+# Compiles src/main.ab into tofux, with a shebang that needs no termux-exec.
 set -euo pipefail
 cd "$(dirname "$0")"
 amber build src/main.ab tofux
