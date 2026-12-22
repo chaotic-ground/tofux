@@ -78,7 +78,7 @@ main(argv) {
     const lock_file = "{dir}/.terraform.lock.hcl"
 
     if sub == "init" {
-        for tool in ["jq", "curl", "unzip", "sha256sum"] {
+        for tool in ["curl", "unzip", "sha256sum"] {
             if not is_command(tool): die("{tool} not found; install it with pkg")
         }
         const arch = host_arch()

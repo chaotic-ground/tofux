@@ -3,3 +3,4 @@ version = "0.3.0"
 
 [dependencies]
 "github.com/chaotic-ground/amber-hcl-read" = "main"
+"github.com/chaotic-ground/ambeson" = "main"
