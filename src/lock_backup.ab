@@ -1,7 +1,6 @@
 import { msg } from "message.ab"
 
-// The lock file while `init -upgrade` has it moved aside, else "". It is global
-// because `die` puts the file back, and any function may call `die`.
+// The lock file while `init -upgrade` has it moved aside, for `die` to put back.
 // ablint: allow mutable-global
 let MOVED_LOCK = ""
 
