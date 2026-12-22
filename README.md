@@ -92,6 +92,11 @@ so tofux picks the versions itself first:
 If anything fails, the lock file is put back as it was. Until tofu succeeds,
 the original is kept next to it as `.terraform.lock.hcl.tofux-old`.
 
+If tofux is killed before that, for example because Android stopped Termux,
+the next `tofux init` (with or without `-upgrade`) puts the original back
+first. A lock file that is there by then is not lost: it is kept as
+`.terraform.lock.hcl.tofux-new`, which you can delete if you do not need it.
+
 ## Configuration
 
 | Variable            | Default                      |                                  |

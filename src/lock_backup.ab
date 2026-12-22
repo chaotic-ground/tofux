@@ -1,3 +1,4 @@
+import { file_exists } from "std/fs"
 import { msg } from "message.ab"
 
 // The lock file while `init -upgrade` has it moved aside, else "". It is global
@@ -28,4 +29,19 @@ pub fun discard_backup(): Null {
     if MOVED_LOCK == "": return null
     trust $ rm -f "{backup_of(MOVED_LOCK)}" $
     MOVED_LOCK = ""
+}
+
+// Puts back the lock file of an `init -upgrade` that was killed before it could.
+// A lock file made since may be wanted, so it is kept under another name.
+pub fun recover_lock(lock_file: Text): Null? {
+    const backup = backup_of(lock_file)
+    if not file_exists(backup): return null
+    const replaced = "{lock_file}.tofux-new"
+    let kept = ""
+    if file_exists(lock_file) {
+        $ mv -f "{lock_file}" "{replaced}" $?
+        kept = "; the one it replaces is now {replaced}"
+    }
+    $ mv -f "{backup}" "{lock_file}" $?
+    msg("an upgrade was interrupted, so {lock_file} is put back as it was before{kept}")
 }

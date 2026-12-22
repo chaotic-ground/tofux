@@ -9,7 +9,7 @@ import { version } from "../.jurassic_park/package.ab"
 // so another spelling would compile a second copy with its own variables.
 import { write_cli_config } from "cli_config.ab"
 import { die } from "error.ab"
-import { discard_backup, restore_lock } from "lock_backup.ab"
+import { discard_backup, recover_lock, restore_lock } from "lock_backup.ab"
 import { needs_lock } from "lock_check.ab"
 import { read_lock } from "lock.ab"
 import { upgrade_lock, wants_upgrade } from "lock_upgrade.ab"
@@ -80,6 +80,10 @@ main(argv) {
     if sub == "init" {
         for tool in ["curl", "unzip", "sha256sum"] {
             if not is_command(tool): die("{tool} not found; install it with pkg")
+        }
+        // Only on init, as other commands may run while an upgrade is under way.
+        recover_lock(lock_file) failed {
+            die("cannot put {lock_file} back")
         }
         const arch = host_arch()
         const workdir = temp_dir_create("{PROG}.XXXXXX", true, true) failed {
