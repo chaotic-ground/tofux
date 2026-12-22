@@ -111,13 +111,17 @@ main(argv) {
             }
         }
 
+        let mirror_addrs = [Text]
         if file_exists(lock_file) {
-            read_lock(lock_file) failed {
+            let addrs = [Text]
+            let versions = [Text]
+            let hashes = [Text]
+            read_lock(lock_file, addrs, versions, hashes) failed {
                 die("cannot read {lock_file}")
             }
-            prepare_mirror(mirror, answers)
+            mirror_addrs = prepare_mirror(addrs, versions, hashes, mirror, answers)
         }
-        write_cli_config("{workdir}/tofurc", mirror)
+        write_cli_config("{workdir}/tofurc", mirror, mirror_addrs)
         trust env_var_set("TF_CLI_CONFIG_FILE", "{workdir}/tofurc")
     }
 

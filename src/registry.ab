@@ -1,5 +1,5 @@
 import { dir_create, file_exists, file_read, file_write } from "std/fs"
-import { ends_with, split, starts_with, trim } from "std/text"
+import { ends_with, replace, split, starts_with, trim } from "std/text"
 import { die } from "error.ab"
 
 pub fun curl_text(url: Text): Text? {
@@ -29,14 +29,11 @@ pub fun resolve_url(base: Text, target: Text): Text {
     return "{dir}{target}"
 }
 
-// Provider API base URL of each registry host seen in this run, so the
-// discovery document is fetched once per host rather than once per provider.
-let API_HOSTS = [Text]
-let API_URLS = [Text]
-
-pub fun providers_api(host: Text): Text {
-    for i, known in API_HOSTS {
-        if known == host: return API_URLS[i]
+// Provider API base URL of a registry host. `apis` keeps the answers as
+// "<host> <url>", so the discovery document is fetched once per host.
+pub fun providers_api(host: Text, ref apis: [Text]): Text {
+    for known in apis {
+        if starts_with(known, "{host} "): return replace(known, "{host} ", "")
     }
     const discovery = "https://{host}/.well-known/terraform.json"
     const body = curl_text(discovery) failed {
@@ -46,8 +43,7 @@ pub fun providers_api(host: Text): Text {
     if path == "": die("{host} does not offer a provider registry")
     let api = resolve_url(discovery, path)
     if not ends_with(api, "/"): api += "/"
-    API_HOSTS += [host]
-    API_URLS += [api]
+    apis += ["{host} {api}"]
     return api
 }
 
@@ -58,11 +54,11 @@ fun http_status(url: Text): Text {
 
 // Whether the registry has an android build of a provider version. Release
 // packages do not change, so the answer is kept in a file under `answers`.
-pub fun android_build(addr: Text, version: Text, arch: Text, answers: Text): Bool {
+pub fun android_build(addr: Text, version: Text, arch: Text, answers: Text, ref apis: [Text]): Bool {
     const file = "{answers}/{addr}/{version}_{arch}"
     if file_exists(file): return trim(trust file_read(file)) == "yes"
     const parts = split(addr, "/")
-    const url = "{providers_api(parts[0])}{parts[1]}/{parts[2]}/{version}/download/android/{arch}"
+    const url = "{providers_api(parts[0], apis)}{parts[1]}/{parts[2]}/{version}/download/android/{arch}"
     const code = http_status(url)
     let answer = ""
     if {

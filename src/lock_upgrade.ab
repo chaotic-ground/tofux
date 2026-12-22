@@ -6,29 +6,22 @@ import { msg } from "message.ab"
 import { back_up_lock } from "lock_backup.ab"
 import { block_addr, block_version, lock_providers } from "lock.ab"
 
-// Provider blocks of a lock file, verbatim, as parallel arrays, and the
-// comment lines above the first one.
-let BLOCK_ADDRS = [Text]
-let BLOCK_VERSIONS = [Text]
-let BLOCK_TEXTS = [Text]
-let BLOCK_HEADER = ""
-
-fun read_blocks(path: Text): Null? {
-    BLOCK_ADDRS = [Text]
-    BLOCK_VERSIONS = [Text]
-    BLOCK_TEXTS = [Text]
-    BLOCK_HEADER = ""
+// Adds the provider blocks of a lock file, verbatim, to parallel arrays. Returns
+// the comment lines above the first one.
+fun read_blocks(path: Text, ref addrs: [Text], ref versions: [Text], ref texts: [Text]): Text? {
+    let header = ""
     const content = file_read(path)?
     const index = hcl_parse(content)?
     for line in split_lines(content) {
         if starts_with(line, "provider \""): break
-        if starts_with(line, "#"): BLOCK_HEADER += "{line}\n"
+        if starts_with(line, "#"): header += "{line}\n"
     }
     for block in lock_providers(index)? {
-        BLOCK_ADDRS += [block_addr(index, block)?]
-        BLOCK_VERSIONS += [block_version(index, block)]
-        BLOCK_TEXTS += [hcl_source(content, index, block)? + "\n"]
+        addrs += [block_addr(index, block)?]
+        versions += [block_version(index, block)]
+        texts += [hcl_source(content, index, block)? + "\n"]
     }
+    return header
 }
 
 // The verbatim block of a provider in the old lock file when the upgrade
@@ -51,8 +44,7 @@ fun old_version(addr: Text, old_addrs: [Text], old_versions: [Text]): Text {
 // Locks the newest versions the constraints allow. A provider whose version does
 // not change gets its old block back, so hashes from other machines stay.
 pub fun upgrade_lock(tofu: Text, dir: Text, cert_file: Text, lock_file: Text, arch: Text, log: Text): Null {
-    const backup = "{lock_file}.tofux-old"
-    back_up_lock(lock_file, backup) failed {
+    const backup = back_up_lock(lock_file) failed {
         die("cannot move {lock_file} aside")
     }
 
@@ -61,26 +53,29 @@ pub fun upgrade_lock(tofu: Text, dir: Text, cert_file: Text, lock_file: Text, ar
         die("could not lock the newest providers for linux_{arch}")
     }
 
-    read_blocks(backup) failed {
+    let old_addrs = [Text]
+    let old_versions = [Text]
+    let old_texts = [Text]
+    read_blocks(backup, old_addrs, old_versions, old_texts) failed {
         die("cannot read {backup}")
     }
-    const old_addrs = BLOCK_ADDRS
-    const old_versions = BLOCK_VERSIONS
-    const old_texts = BLOCK_TEXTS
-    read_blocks(lock_file) failed {
+    let addrs = [Text]
+    let versions = [Text]
+    let texts = [Text]
+    const header = read_blocks(lock_file, addrs, versions, texts) failed {
         die("cannot read {lock_file}")
     }
 
     let content = ""
-    if BLOCK_HEADER != "": content = "{BLOCK_HEADER}\n"
-    for i, addr in BLOCK_ADDRS {
+    if header != "": content = "{header}\n"
+    for i, addr in addrs {
         if i > 0: content += "\n"
-        let block = kept_block(addr, BLOCK_VERSIONS[i], old_addrs, old_versions, old_texts)
+        let block = kept_block(addr, versions[i], old_addrs, old_versions, old_texts)
         if block == "" {
-            block = BLOCK_TEXTS[i]
+            block = texts[i]
             const was = old_version(addr, old_addrs, old_versions)
-            if was == "": msg("locked {addr} {BLOCK_VERSIONS[i]}")
-            else: msg("upgrading {addr} {was} -> {BLOCK_VERSIONS[i]}")
+            if was == "": msg("locked {addr} {versions[i]}")
+            else: msg("upgrading {addr} {was} -> {versions[i]}")
         }
         content += block
     }
