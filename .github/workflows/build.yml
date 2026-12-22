@@ -11,7 +11,8 @@ permissions: {}
 
 env:
   AMBER_VERSION: 0.6.0-alpha
-  JURA_VERSION: 0.1.1
+  # The first commit that reads the version in Jura.toml, until a release has it.
+  JURA_REV: 36e86b058349a8051bcf874a17cce7d83782b44b
 
 jobs:
   build:
@@ -23,9 +24,8 @@ jobs:
       - uses: lens0021/setup-amber@8d238a8b042c54dc73f555fa5f25948311f5a126  # v2.3.0
         with:
           amber-version: ${{ env.AMBER_VERSION }}
-      # Jura has no release archives yet, so it is built from its tag.
       - name: Install Jura
-        run: cargo install --locked --git https://github.com/chaotic-ground/jura --tag "v$JURA_VERSION"
+        run: cargo install --locked --git https://github.com/chaotic-ground/jura --rev "$JURA_REV"
       - name: Install dependencies
         run: jura install --locked
       - name: Check

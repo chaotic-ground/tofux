@@ -170,7 +170,8 @@ jura install
 ```
 
 `build.sh` runs `amber build` and gives the script a Termux shebang, so it runs
-without termux-exec. Releases are made with
+without termux-exec. The version is in `Jura.toml`; `jura install` passes it to
+the code. Releases are made with
 [release-please](https://github.com/googleapis/release-please): merging its
 release pull request publishes a release with the built script.
 

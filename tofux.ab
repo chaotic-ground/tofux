@@ -25,9 +25,9 @@ import { env_var_get, env_var_set, is_command, uname_machine } from "std/env"
 import { dir_create, file_exists, file_read, file_write, temp_dir_create } from "std/fs"
 import { ends_with, replace, split, split_lines, starts_with, text_contains, trim } from "std/text"
 import { hcl_parse, hcl_parse_file, hcl_blocks, hcl_labels, hcl_has, hcl_get, hcl_values, hcl_source } from "github.com/chaotic-ground/amber-hcl-read/hcl_read.ab"
+import { version } from ".jurassic_park/package.ab"
 
 const PROG = "tofux"
-const VERSION = "0.3.0" // x-release-please-version
 
 fun msg(message: Text): Null {
     trust $ printf '%s: %s\n' "{PROG}" "{message}" >&2 $
@@ -491,7 +491,7 @@ fun write_cli_config(out: Text, mirror: Text): Null {
 // ---------------------------------------------------------------- main
 
 fun usage(cache_dir: Text): Null {
-    echo("{PROG} {VERSION} - run OpenTofu on Termux with Linux provider builds")
+    echo("{PROG} {version()} - run OpenTofu on Termux with Linux provider builds")
     echo("")
     echo("Usage: {PROG} [tofu arguments...]")
     echo("")
@@ -523,7 +523,7 @@ main(argv) {
             exit(0)
         }
         if args[0] == "--wrapper-version" {
-            echo("{PROG} {VERSION}")
+            echo("{PROG} {version()}")
             exit(0)
         }
     }
