@@ -6,7 +6,7 @@ import { read_lock } from "lock.ab"
 
 // Whether `tofu providers lock` has anything to add. When it has not, running it
 // would still query the registry and download every linux package.
-pub fun needs_lock(tofu: Text, dir: Text, cert_file: Text, lock_file: Text, mirror: Text, answers: Text): Bool {
+pub fun needs_lock(tofu: Text, dir: Text, cert_file: Text, lock_file: Text, cache_dir: Text): Bool {
     if not file_exists(lock_file): return true
     let addrs = [Text]
     let versions = [Text]
@@ -28,7 +28,7 @@ pub fun needs_lock(tofu: Text, dir: Text, cert_file: Text, lock_file: Text, mirr
     }
     const arch = host_arch()
     for i, addr in addrs {
-        if not provider_ready(addr, versions[i], hashes[i], arch, mirror, answers): return true
+        if not provider_ready(addr, versions[i], hashes[i], arch, cache_dir): return true
     }
     return false
 }

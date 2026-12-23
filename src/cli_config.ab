@@ -14,6 +14,32 @@ fun user_cli_config(): Text {
     return ""
 }
 
+fun has_installation_block(config: Text): Bool {
+    for line in split_lines(config) {
+        if starts_with(trim(line), "provider_installation"): return true
+    }
+    return false
+}
+
+// A block that installs the providers in `addrs` from the mirror only.
+fun installation_block(mirror: Text, addrs: [Text]): Text {
+    let list = ""
+    for addr in addrs {
+        if list != "": list += ", "
+        list += "\"{addr}\""
+    }
+    let block = "provider_installation \{\n"
+    block += "  filesystem_mirror \{\n"
+    block += "    path    = \"{mirror}\"\n"
+    block += "    include = [{list}]\n"
+    block += "  }\n"
+    block += "  direct \{\n"
+    block += "    exclude = [{list}]\n"
+    block += "  }\n"
+    block += "}\n"
+    return block
+}
+
 // Writes a CLI config that keeps the user's settings and installs the providers
 // in `addrs` from the mirror only, every other one from its registry.
 pub fun write_cli_config(out: Text, mirror: Text, addrs: [Text]): Null {
@@ -21,30 +47,11 @@ pub fun write_cli_config(out: Text, mirror: Text, addrs: [Text]): Null {
     let config = ""
     if user != "" and file_exists(user) {
         const content = trust file_read(user)
-        if len(addrs) > 0 {
-            for line in split_lines(content) {
-                if starts_with(trim(line), "provider_installation") {
-                    die("{user} has its own provider_installation block; remove it or add a filesystem_mirror for {mirror} yourself and run tofu through proot")
-                }
-            }
+        if len(addrs) > 0 and has_installation_block(content) {
+            die("{user} has its own provider_installation block; remove it or add a filesystem_mirror for {mirror} yourself and run tofu through proot")
         }
         config += "{content}\n"
     }
-    if len(addrs) > 0 {
-        let list = ""
-        for addr in addrs {
-            if list != "": list += ", "
-            list += "\"{addr}\""
-        }
-        config += "provider_installation \{\n"
-        config += "  filesystem_mirror \{\n"
-        config += "    path    = \"{mirror}\"\n"
-        config += "    include = [{list}]\n"
-        config += "  }\n"
-        config += "  direct \{\n"
-        config += "    exclude = [{list}]\n"
-        config += "  }\n"
-        config += "}\n"
-    }
+    if len(addrs) > 0: config += installation_block(mirror, addrs)
     trust file_write(out, config)
 }

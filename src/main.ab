@@ -1,21 +1,17 @@
 // tofux - run OpenTofu on Termux with providers built for Linux.
 // https://github.com/chaotic-ground/tofux SPDX-License-Identifier: MIT
 
-import { env_var_get, env_var_set, is_command } from "std/env"
-import { file_exists, temp_dir_create } from "std/fs"
+import { env_var_get, is_command } from "std/env"
+import { file_exists } from "std/fs"
 import { replace, starts_with } from "std/text"
 import { version } from "../.jurassic_park/package.ab"
 // Imports of these files have no "./": Amber keys files by the path as written,
 // so another spelling would compile a second copy with its own variables.
-import { write_cli_config } from "cli_config.ab"
 import { die } from "error.ab"
-import { discard_backup, recover_lock, restore_lock } from "lock_backup.ab"
-import { needs_lock } from "lock_check.ab"
-import { read_lock } from "lock.ab"
-import { upgrade_lock, wants_upgrade } from "lock_upgrade.ab"
+import { prepare_init } from "init.ab"
+import { discard_backup, restore_lock } from "lock_backup.ab"
 import { PROG } from "message.ab"
-import { prepare_mirror } from "mirror.ab"
-import { env_or, host_arch } from "platform.ab"
+import { env_or } from "platform.ab"
 
 fun usage(cache_dir: Text): Null {
     echo("{PROG} {version()} - run OpenTofu on Termux with Linux provider builds")
@@ -35,12 +31,31 @@ fun usage(cache_dir: Text): Null {
     echo("  SSL_CERT_FILE      CA bundle (default: $PREFIX/etc/tls/cert.pem)")
 }
 
+fun find_tofu(): Text {
+    let tofu = trust env_var_get("TOFUX_TOFU")
+    if tofu == "": tofu = trust $ command -v tofu $
+    if tofu == "": die("tofu not found; install it with: pkg install opentofu")
+    return tofu
+}
+
+// The subcommand among tofu's arguments, or "". Puts the directory of a
+// -chdir before it in `dir`.
+fun find_subcommand(args: [Text], ref dir: Text): Text {
+    for arg in args {
+        if {
+            starts_with(arg, "-chdir="): dir = replace(arg, "-chdir=", "")
+            starts_with(arg, "-"): continue
+            else: return arg
+        }
+    }
+    return ""
+}
+
 main(argv) {
     const args = argv[1..len(argv)]
     const prefix = env_or("PREFIX", "/data/data/com.termux/files/usr")
     const home = trust env_var_get("HOME")
     const cache_dir = env_or("TOFUX_CACHE_DIR", "{env_or("XDG_CACHE_HOME", "{home}/.cache")}/{PROG}")
-    const mirror = "{cache_dir}/mirror"
     const resolv_conf = env_or("TOFUX_RESOLV_CONF", "{prefix}/etc/resolv.conf")
     const cert_file = env_or("SSL_CERT_FILE", "{prefix}/etc/tls/cert.pem")
 
@@ -55,79 +70,14 @@ main(argv) {
         }
     }
 
-    let tofu = trust env_var_get("TOFUX_TOFU")
-    if tofu == "": tofu = trust $ command -v tofu $
-    if tofu == "": die("tofu not found; install it with: pkg install opentofu")
+    const tofu = find_tofu()
     if not is_command("proot"): die("proot not found; install it with: pkg install proot")
     if not file_exists(resolv_conf): die("{resolv_conf} not found")
     if not file_exists(cert_file): die("{cert_file} not found; install it with: pkg install ca-certificates")
 
-    // Find the working directory (-chdir) and the subcommand.
     let dir = "."
-    let sub = ""
-    for arg in args {
-        if {
-            starts_with(arg, "-chdir="): dir = replace(arg, "-chdir=", "")
-            starts_with(arg, "-"): continue
-            else {
-                sub = arg
-                break
-            }
-        }
-    }
-    const lock_file = "{dir}/.terraform.lock.hcl"
-
-    if sub == "init" {
-        for tool in ["curl", "unzip", "sha256sum"] {
-            if not is_command(tool): die("{tool} not found; install it with pkg")
-        }
-        // Only on init, as other commands may run while an upgrade is under way.
-        recover_lock(lock_file) failed {
-            die("cannot put {lock_file} back")
-        }
-        const arch = host_arch()
-        const workdir = temp_dir_create("{PROG}.XXXXXX", true, true) failed {
-            die("cannot create a temporary directory")
-        }
-
-        // providers lock reads the modules too, so with -upgrade they are upgraded
-        // first, for the constraints they set to be the new ones.
-        const upgrade = wants_upgrade(args)
-        let update = ""
-        if upgrade: update = "-update"
-        const log = "{workdir}/log"
-        $ SSL_CERT_FILE="{cert_file}" "{tofu}" -chdir="{dir}" get {update} -no-color >"{log}" 2>&1 $ failed {
-            trust $ cat "{log}" >&2 $
-            die("could not install modules")
-        }
-        const answers = "{cache_dir}/android"
-        if {
-            upgrade and file_exists(lock_file) {
-                upgrade_lock(tofu, dir, cert_file, lock_file, arch, log)
-            }
-            needs_lock(tofu, dir, cert_file, lock_file, mirror, answers) {
-                // Keeps the versions already locked; adds new providers and
-                // the linux checksums.
-                $ SSL_CERT_FILE="{cert_file}" "{tofu}" -chdir="{dir}" providers lock -platform="linux_{arch}" -no-color >"{log}" 2>&1 $ failed {
-                    trust $ cat "{log}" >&2 $
-                    die("could not lock the providers for linux_{arch}")
-                }
-            }
-        }
-
-        let mirror_addrs = [Text]
-        if file_exists(lock_file) {
-            let addrs = [Text]
-            let versions = [Text]
-            let hashes = [Text]
-            read_lock(lock_file, addrs, versions, hashes) failed {
-                die("cannot read {lock_file}")
-            }
-            mirror_addrs = prepare_mirror(addrs, versions, hashes, mirror, answers)
-        }
-        write_cli_config("{workdir}/tofurc", mirror, mirror_addrs)
-        trust env_var_set("TF_CLI_CONFIG_FILE", "{workdir}/tofurc")
-    }
+    const sub = find_subcommand(args, dir)
+    if sub == "init": prepare_init(args, tofu, dir, cert_file, cache_dir)
 
     $ SSL_CERT_FILE="{cert_file}" proot -b "{resolv_conf}:/etc/resolv.conf" "{tofu}" "{args}" $ exited(code) {
         if code == 0: discard_backup()

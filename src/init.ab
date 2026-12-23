@@ -1,0 +1,71 @@
+import { env_var_set, is_command } from "std/env"
+import { file_exists, temp_dir_create } from "std/fs"
+import { write_cli_config } from "cli_config.ab"
+import { die } from "error.ab"
+import { recover_lock } from "lock_backup.ab"
+import { needs_lock } from "lock_check.ab"
+import { read_lock } from "lock.ab"
+import { upgrade_lock, wants_upgrade } from "lock_upgrade.ab"
+import { PROG } from "message.ab"
+import { mirror_dir, prepare_mirror } from "mirror.ab"
+import { host_arch } from "platform.ab"
+
+// Installs the modules. providers lock reads them too, so with -upgrade they are
+// upgraded first, for the constraints they set to be the new ones.
+fun get_modules(tofu: Text, dir: Text, cert_file: Text, upgrade: Bool, log: Text): Null {
+    let update = ""
+    if upgrade: update = "-update"
+    $ SSL_CERT_FILE="{cert_file}" "{tofu}" -chdir="{dir}" get {update} -no-color >"{log}" 2>&1 $ failed {
+        trust $ cat "{log}" >&2 $
+        die("could not install modules")
+    }
+}
+
+// Keeps the versions already locked; adds new providers and the linux checksums.
+fun add_to_lock(tofu: Text, dir: Text, cert_file: Text, arch: Text, log: Text): Null {
+    $ SSL_CERT_FILE="{cert_file}" "{tofu}" -chdir="{dir}" providers lock -platform="linux_{arch}" -no-color >"{log}" 2>&1 $ failed {
+        trust $ cat "{log}" >&2 $
+        die("could not lock the providers for linux_{arch}")
+    }
+}
+
+// Puts the locked providers that need it in the mirror and returns them.
+fun mirror_locked(lock_file: Text, cache_dir: Text): [Text] {
+    if not file_exists(lock_file): return [Text]
+    let addrs = [Text]
+    let versions = [Text]
+    let hashes = [Text]
+    read_lock(lock_file, addrs, versions, hashes) failed {
+        die("cannot read {lock_file}")
+    }
+    return prepare_mirror(addrs, versions, hashes, cache_dir)
+}
+
+// Locks the providers for linux, fills the mirror, and points tofu at it, so that
+// `tofu init` can install them.
+pub fun prepare_init(args: [Text], tofu: Text, dir: Text, cert_file: Text, cache_dir: Text): Null {
+    for tool in ["curl", "unzip", "sha256sum"] {
+        if not is_command(tool): die("{tool} not found; install it with pkg")
+    }
+    const lock_file = "{dir}/.terraform.lock.hcl"
+    // Only on init, as other commands may run while an upgrade is under way.
+    recover_lock(lock_file) failed {
+        die("cannot put {lock_file} back")
+    }
+    const arch = host_arch()
+    const workdir = temp_dir_create("{PROG}.XXXXXX", true, true) failed {
+        die("cannot create a temporary directory")
+    }
+    const log = "{workdir}/log"
+
+    const upgrade = wants_upgrade(args)
+    get_modules(tofu, dir, cert_file, upgrade, log)
+    if {
+        upgrade and file_exists(lock_file): upgrade_lock(tofu, dir, cert_file, lock_file, arch, log)
+        needs_lock(tofu, dir, cert_file, lock_file, cache_dir): add_to_lock(tofu, dir, cert_file, arch, log)
+    }
+
+    const mirror_addrs = mirror_locked(lock_file, cache_dir)
+    write_cli_config("{workdir}/tofurc", mirror_dir(cache_dir), mirror_addrs)
+    trust env_var_set("TF_CLI_CONFIG_FILE", "{workdir}/tofurc")
+}
