@@ -21,12 +21,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - run: |
-          ABLINT_VERSION="$(awk '$1 == "ablint" { print $2 }' .tool-versions)"
-          base=https://github.com/chaotic-ground/ablint/releases/download
-          curl -sSfL "${base}/v${ABLINT_VERSION}/ablint-x86_64-unknown-linux-gnu.tar.gz" |
-            tar xz ./ablint
-          ./ablint
+      - uses: chaotic-ground/ablint-action@b839fe51855a399c8d9b5dba2b338b25dc59f3e7  # v0.1.0
 
   actionlint:
     runs-on: ubuntu-latest
